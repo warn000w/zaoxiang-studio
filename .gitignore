@@ -56,3 +56,6 @@ scripts/capture_unified_ui.js
 scripts/randomness_probe.py
 scripts/cam_persp_*.py
 scripts/*_eval.py
+
+# 临时打包分发目录（不入库）
+_dist/

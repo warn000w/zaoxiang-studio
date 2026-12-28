@@ -44,3 +44,7 @@ docs/*.log
 *.gif
 *.zip
 *.docx
+
+# ---- 允许随代码分发的内置小预设图纸 ----
+!app/presets/
+!app/presets/*.png

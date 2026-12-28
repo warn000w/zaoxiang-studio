@@ -25,4 +25,4 @@
 
 ## 资产边界说明
 - 本仓库仅包含源代码、脚本、骨骼预设与内置小尺寸预设图纸。
-- **不包含**模型权重（`.safetensors`）、个人图库（`gallery/`）、本地配置与凭证（`app/settings.json`）以及姿势白模大图库（`assets/`）。白模大图库作为独立素材压缩包单独分发，解压到项目根目录 `assets/` 即可使用。
+- **不包含**模型权重（`.safetensors`）、个人图库（`gallery/`）、本地配置与凭证（`app/settings.json`）以及姿势白模大图库（1439 张白模，总计约 640MB）作为独立素材压缩包发布在本仓库的 **Release（版本发布）附件** 中，按约 160MB 拆分为 `pose_gallery_part1.zip` ~ `pose_gallery_part4.zip` 四个分包。将 4 个压缩包全部下载后**解压合并到项目根目录的 `assets/` 文件夹**即可自动拼成完整的 `assets/pose_gallery/` 目录（解压时提示覆盖选择「全部覆盖」即可，各分包内文件不重复）。

@@ -2026,7 +2026,7 @@ def render_pose_png(points, width: int, height: int, bodies=None) -> bytes:
     """每人 18 个归一化关节 → DWPose 风格骨架 PNG（多人在同一张画布上叠加）。
 
     绘制规则照 comfyui_controlnet_aux 的 draw_bodypose：肢体用椭圆填充（颜色 ×0.6），
-    关节实心圆用原色，纯黑背景，线宽随画布尺寸放大。坐标 0~1，超出会被夹紧。
+    关节实心圆用原色，纯黑背景；若点带第 4 参数透视系数 s，则按 s 近大远小缩放圆半径与肢体粗细（限幅保持 DWPose 风格）。坐标 0~1，超出会被夹紧。
     多人沿用同一套配色（与 DWPose 多人输出一致），靠位置区分，不做分色。
     """
     try:
@@ -2036,9 +2036,10 @@ def render_pose_png(points, width: int, height: int, bodies=None) -> bytes:
         raise HTTPException(500, "服务端缺少图像渲染依赖（cv2）")
     W, H = int(width), int(height)
     canvas = np.zeros((H, W, 3), np.uint8)
-    scale = 1.0 if max(W, H) < 1600 else max(W, H) / 1400.0
-    stick = max(3, int(round(4 * scale)))
-    jr = max(3, int(round(4 * scale)))
+    # 基准按 DWPose 在约 1024px 画布上的视觉占比：关节圆半径约 7px、肢体半粗约 4.5px，随画布等比放大
+    scale = max(W, H) / 1024.0
+    stick = max(3.5, 4.5 * scale)
+    jr = max(4.0, 7.0 * scale)
 
     groups = _pose_bodies(points, bodies)
     if not groups:
@@ -2054,28 +2055,38 @@ def render_pose_png(points, width: int, height: int, bodies=None) -> bytes:
             vis = 1 if (len(p) < 3 or p[2]) else 0
             x = max(0.0, min(1.0, float(p[0])))
             y = max(0.0, min(1.0, float(p[1])))
-            pts.append((x * (W - 1), y * (H - 1)) if vis else None)
+            # 可选第 4 参数：3D 透视大小系数（近处 >1 关节球/线粗，远处 <1 球小/线细），保持 DWPose 风格合理范围
+            sc = float(p[3]) if len(p) >= 4 and p[3] else 1.0
+            if sc != sc or sc <= 0:  # NaN/非正值兜底
+                sc = 1.0
+            sc = max(0.55, min(1.85, sc))
+            pts.append((x * (W - 1), y * (H - 1), sc) if vis else None)
 
         for (k1, k2), color in zip(POSE_LIMBS, POSE_COLORS):
             p1, p2 = pts[k1 - 1], pts[k2 - 1]
             if p1 is None or p2 is None:
                 continue
-            x1, y1 = p1
-            x2, y2 = p2
+            x1, y1 = p1[0], p1[1]
+            x2, y2 = p2[0], p2[1]
             length = math.hypot(x1 - x2, y1 - y2)
             if length < 1.0:
                 continue
             mx, my = (x1 + x2) / 2.0, (y1 + y2) / 2.0
             angle = math.degrees(math.atan2(y2 - y1, x2 - x1))
+            s_avg = (p1[2] + p2[2]) * 0.5
+            s_vis = max(0.5, min(2.1, 1.0 + (s_avg - 1.0) * 2.2))
+            stick_eff = max(2.2, min(11.0, stick * s_vis))
             poly = cv2.ellipse2Poly((int(mx), int(my)),
-                                    (int(max(2.0, length / 2.0)), stick),
+                                    (int(max(2.0, length / 2.0)), int(round(stick_eff))),
                                     int(angle), 0, 360, 1)
             cv2.fillConvexPoly(canvas, poly, [int(float(c) * 0.6) for c in color])
 
-        for p, color in zip(pts, POSE_COLORS):
-            if p is None:
-                continue
-            cv2.circle(canvas, (int(p[0]), int(p[1])), jr, color, thickness=-1)
+        # 远的关节先画、近的后画，近处大关节自然盖住远处连接处
+        order = sorted([p for p in zip(pts, POSE_COLORS) if p[0] is not None], key=lambda item: item[0][2])
+        for p, color in order:
+            s_vr = max(0.48, min(2.2, 1.0 + (p[2] - 1.0) * 2.2))
+            r_eff = int(round(max(2.5, min(16.0, jr * s_vr))))
+            cv2.circle(canvas, (int(p[0]), int(p[1])), r_eff, color, thickness=-1)
 
     ok, buf = cv2.imencode(".png", canvas)
     if not ok:

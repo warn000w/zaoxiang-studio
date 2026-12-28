@@ -1751,6 +1751,16 @@ button:disabled{cursor:wait}
 
         </div>
 
+        <div class="opt" style="cursor:pointer" onclick="toggleCtlLoras()" title="开启后按主页当前勾选的 LoRA 和权重一起出图，可增强身体肉感或风格">
+
+          <span class="lab">叠加主页 LoRA</span>
+
+          <span class="val" id="ctlLoraVal">关·纯控制</span>
+
+        </div>
+
+        <div class="lay-hint" id="ctlLoraHint" style="margin:-2px 0 8px">默认纯图纸控制不带主页 LoRA；想增强肉感或风格时打开，自动带上主页当前勾选的 LoRA 和权重。</div>
+
         <div class="rng-row">强度<input id="ctlStrength" type="range" min="0" max="5" step="0.05" value="1" oninput="paintCtlVals()"><span class="v" id="ctlStrengthV">1.00</span></div>
 
         <div class="rng-row">起始<input id="ctlStart" type="range" min="0" max="1" step="0.01" value="0" oninput="paintCtlVals()"><span class="v" id="ctlStartV">0%</span></div>
@@ -2242,7 +2252,7 @@ var state = { mode:'direct', steps:50, stepMin:10, stepMax:80, defaultSteps:50, 
 
               slg:true, boxes:[], controlOn:false,
 
-              ctl:{color:null, depth:null, fromImage:false},
+              ctl:{color:null, depth:null, fromImage:false, useMainLoras:false},
 
               // 参考图（H3-Image）：{name: ComfyUI input 文件名, url: 本地预览}
 
@@ -4642,6 +4652,16 @@ function toggleDepthMode(){
 
 }
 
+function toggleCtlLoras(){
+
+  state.ctl.useMainLoras = !state.ctl.useMainLoras;
+
+  var v = document.getElementById('ctlLoraVal');
+
+  if(v) v.textContent = state.ctl.useMainLoras ? '开·跟随主页 LoRA' : '关·纯控制';
+
+}
+
 function pickCtrl(kind){
 
   var inp = document.createElement('input');
@@ -4736,7 +4756,8 @@ function submitControl(p, n, size, skeletons){
 
               start_percent: +(document.getElementById('ctlStart').value || 0),
 
-              end_percent: +(document.getElementById('ctlEnd').value || 1)};
+              end_percent: +(document.getElementById('ctlEnd').value || 1),
+              use_main_loras: !!state.ctl.useMainLoras};
 
   fetch('/api/control', {method:'POST', headers:{'Content-Type':'application/json'},
 
@@ -9401,7 +9422,7 @@ var GUIDE = {
 
     ],
 
-    tips:["【最大误区】色块图的颜色不是画面颜色！你涂红色块不会生成红衣服——颜色只是给区域编号（1号区、2号区），块里画什么、什么颜色，必须由提示词文字写清楚。", "涂色块技巧：用纯色大块区域、边界干脆利落，比例尽量跟出图画布一致；别涂柔和渐变色（系统会保留块边界）。", "深度图规律：越白＝离镜头越近（人画大），越黑＝越远（人画小），中间灰＝中等距离。", "MoGe 开关怎么选：传普通照片想让它自己算远近→开；传现成灰度深度图（含内置预设）→关。开错会把灰度图当普通照片再算一遍，效果变差。", "滑块直觉：AI 前半段步数搭构图、后半段磨皮肤光影细节。结束设 70% 表示前 70% 按图纸锁构图、后 30% 放开画光影细节，比全程锁到 100% 更自然细腻；强度日常 1.0–1.5 最稳，超 2.5 容易僵硬。", "跟另外两个功能的区别：只想锁人物手脚动作→用「姿势」抽屉；想拖方框排位置或在画面指定位置写标题字→用主页「布局」引导；想锁整张图的分区与远近透视→用这里的颜色/深度控制。", "怎么照抄上面的示范改成你自己的角色：保留「画面左侧…画面中央…画面右侧…」这类分区位置句不动（它们负责跟色块一一对齐），只把人物发色/年龄体型特征和裸露动作描写换成你想要的——越具体写清身体部位和动作，模型越不会自己给你加回衣服。", "双角色同框想更像「同一个人」：把识别特征（如黑长直、左肩痣、特定瞳色）在左右两段各写一遍，并用「一模一样」「特征与左边完全一样」强调，能明显提高左右两张脸的一致性。"],
+    tips:["【最大误区】色块图的颜色不是画面颜色！你涂红色块不会生成红衣服——颜色只是给区域编号（1号区、2号区），块里画什么、什么颜色，必须由提示词文字写清楚。", "涂色块技巧：用纯色大块区域、边界干脆利落，比例尽量跟出图画布一致；别涂柔和渐变色（系统会保留块边界）。", "深度图规律：越白＝离镜头越近（人画大），越黑＝越远（人画小），中间灰＝中等距离。", "MoGe 开关怎么选：传普通照片想让它自己算远近→开；传现成灰度深度图（含内置预设）→关。开错会把灰度图当普通照片再算一遍，效果变差。", "滑块直觉：AI 前半段步数搭构图、后半段磨皮肤光影细节。结束设 70% 表示前 70% 按图纸锁构图、后 30% 放开画光影细节，比全程锁到 100% 更自然细腻；强度日常 1.0–1.5 最稳，超 2.5 容易僵硬。", "跟另外两个功能的区别：只想锁人物手脚动作→用「姿势」抽屉；想拖方框排位置或在画面指定位置写标题字→用主页「布局」引导；想锁整张图的分区与远近透视→用这里的颜色/深度控制。", "怎么照抄上面的示范改成你自己的角色：保留「画面左侧…画面中央…画面右侧…」这类分区位置句不动（它们负责跟色块一一对齐），只把人物发色/年龄体型特征和裸露动作描写换成你想要的——越具体写清身体部位和动作，模型越不会自己给你加回衣服。", "双角色同框想更像「同一个人」：把识别特征（如黑长直、左肩痣、特定瞳色）在左右两段各写一遍，并用「一模一样」「特征与左边完全一样」强调，能明显提高左右两张脸的一致性。", "「叠加主页 LoRA」开关默认关：打开后色深出图会额外带上主页当前勾选的 LoRA 与权重（例如肉感/写实 LoRA），适合增强身体质感与特定画风；只想纯靠图纸锁色块与构图时保持关闭。"],
 
     presets:[
 

@@ -1435,6 +1435,8 @@ class ControlRequest(BaseModel):
     strength: float = 1.0
     start_percent: float = 0.0
     end_percent: float = 1.0
+    # True：色深专线叠加主页当前勾选的 LoRA（保留各自权重）；默认 False 纯控制不带主页 LoRA
+    use_main_loras: bool = False
 
 class PoseRequest(BaseModel):
     # 每人 18 个关节：[[[x, y, 可见], ...], ...]；points 保留给老前端（单人 18 点）
@@ -2288,9 +2290,19 @@ async def control_gen(req: ControlRequest):
     w, h = _align_size(req.width, req.height)
     tag = uuid.uuid4().hex[:8]
     neg = req.negative if req.negative is not None else (STATE.get("negative") or "")
-    # 决策：只有普通文生图生效 LoRA。控制专线（颜色/深度）不携带用户勾选的 LoRA，
-    # 否则 STATE 里勾着 LoRA 时会顺带挂到本专线，与本意不符。
+    # 默认不携带主页 LoRA（防干扰色块还原）；用户显式开启「叠加主页 LoRA」时按主页勾选携带
     loras = []
+    if req.use_main_loras:
+        reserved = {POSE_LORA, EDIT_LORA, CONTROL_LORA}
+        for item in (STATE.get("loras") or [])[:4]:
+            if not isinstance(item, dict):
+                continue
+            nm = Path(str(item.get("name") or "")).name
+            if not nm or nm in reserved or nm in INTERNAL_LORAS or nm.startswith("_"):
+                continue
+            if (LORA_DIR / nm).is_file():
+                st_w = max(0.0, min(2.0, float(item.get("strength", 0.8) or 0.8)))
+                loras.append({"name": nm, "strength": st_w})
 
     def build(seed, idx):
         return build_moss_control_workflow(

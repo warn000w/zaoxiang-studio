@@ -1,5 +1,6 @@
 # ---- 模型权重与大资产（绝不入库） ----
 models/
+# 姿势白模库单独打包分发，不进 Git 仓库
 assets/
 *.safetensors
 *.ckpt

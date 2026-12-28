@@ -1,0 +1,45 @@
+# ---- 模型权重与大资产（绝不入库） ----
+models/
+assets/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.gguf
+
+# ---- 私人图库与运行数据（隐私红线） ----
+gallery/
+app/settings.json
+app/.portal_token
+app/_last_lan.txt
+app/_portal.log
+app/_portal.err.log
+
+# ---- 密钥与外部服务凭证（绝不入库） ----
+config/
+*.key
+*.token
+
+# ---- 第三方依赖库（用 app/requirements.txt 安装） ----
+app/pydeps/
+
+# ---- 历史手动备份（Git 本身负责版本历史） ----
+_backup/
+
+# ---- 日志、缓存与运行产物 ----
+logs/
+*.log
+__pycache__/
+*.pyc
+*.pyo
+.cache*/
+docs/*.log
+
+# ---- 图片与压缩包等媒体不入库（代码与文档纯文本化） ----
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.zip
+*.docx

@@ -1,0 +1,12 @@
+# 门户后端依赖（首次部署时用当前 Python 安装：pip install -r requirements.txt）
+anyio==4.16.0
+click==8.5.1
+fastapi==0.162.6
+h11==0.16.0
+idna==3.20
+opentelemetry-api==1.45.2
+pydantic==2.14.3
+pydantic_core==2.50.4
+starlette==1.10.0
+uvicorn==0.54.0
+websockets==17.4

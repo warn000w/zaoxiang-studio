@@ -1,0 +1,28 @@
+# 造相 · ZaoXiang
+
+本地 AI 图像生成门户，后端基于 FastAPI + ComfyUI，前端为原生 HTML/JS 单页应用。支持 MOSS 与 MiniMax H3-Image 多底模架构（由能力表 `caps` 集中驱动前后端显隐），内置普通文生图、参考图改图、颜色/深度控制、手摆 3D 透视骨架姿势参考等玩法。
+
+## 功能特性
+- **多底模架构适配**：MOSS SFT / Base / Dirty-Moss V3 / SNOFS 与 MiniMax H3-Image / FineView，切换底模自动切换采样口径与推荐步数。
+- **逐张上墙出图**：图片生成一张显示一张，无需整批等待。
+- **颜色 / 深度控制**：支持色块分区图与深度图双通道控制，内置示例预设图纸与一键填入；支持可选「叠加主页 LoRA」开关（默认关闭防干扰）。
+- **3D 手摆骨架姿势**：带透视缩短、关节远近大小与前后深度的 3D 骨骼编辑器，内置 47 套 IK 骨骼预设，导出透视骨架图驱动姿势控制。
+- **提示词原句直出**：不做自动意图增强或偷偷补词，正向与负向提示词按用户输入原句发送（留空负向使用默认 4 个质量负向词）。
+
+## 目录结构
+- `app/`：门户后端 `server.py`、前端 `index.html`、预设图纸与预设库 `pose_presets.json`、一键启动脚本。
+- `custom_nodes/zaoxiang_noise/`：自研 ComfyUI 随机性辅助节点源码（放到 ComfyUI `custom_nodes/` 下使用）。
+- `scripts/`：模型/工作流资产安装脚本、3D 骨骼预设生成器与复用工具。
+- `docs/`：开发日志与前期模型/LoRA 调研记录。
+- `extra_model_paths.yaml`：ComfyUI 外部模型目录映射（请按自己实际模型存放路径修改 `base_path`）。
+
+## 部署与启动（Windows）
+1. 安装并准备好 **ComfyUI Windows 便携版**（Python 3.11/3.12 独立环境）。
+2. 将 `custom_nodes/zaoxiang_noise` 复制到 ComfyUI 的 `custom_nodes/` 目录中（或按 ComfyUI 管理器安装缺失的控制/深度节点依赖）。
+3. 安装门户 Python 依赖：用 Python 环境执行 `pip install -r app/requirements.txt`。
+4. 修改 `extra_model_paths.yaml` 中的模型路径指向你自己的模型文件夹；将支持的底模权重放入 `diffusion_models`、LoRA 放入 `loras`（权重文件不随本仓库分发，请自行准备）。
+5. 双击 `app/一键启动.bat` 或运行 `start_stack.bat` 启动门户与 ComfyUI，浏览器访问 `http://127.0.0.1:8000`。
+
+## 资产边界说明
+- 本仓库仅包含源代码、脚本、骨骼预设与内置小尺寸预设图纸。
+- **不包含**模型权重（`.safetensors`）、个人图库（`gallery/`）、本地配置与凭证（`app/settings.json`）以及姿势白模大图库（`assets/`）。白模大图库作为独立素材压缩包单独分发，解压到项目根目录 `assets/` 即可使用。

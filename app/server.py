@@ -2301,7 +2301,10 @@ async def control_gen(req: ControlRequest):
             if not nm or nm in reserved or nm in INTERNAL_LORAS or nm.startswith("_"):
                 continue
             if (LORA_DIR / nm).is_file():
-                st_w = max(0.0, min(2.0, float(item.get("strength", 0.8) or 0.8)))
+                try:
+                    st_w = max(0.0, min(2.0, float(item.get("strength", 0.8) or 0.8)))
+                except (TypeError, ValueError):
+                    st_w = 0.8
                 loras.append({"name": nm, "strength": st_w})
 
     def build(seed, idx):

@@ -48,3 +48,11 @@ docs/*.log
 # ---- 允许随代码分发的内置小预设图纸 ----
 !app/presets/
 !app/presets/*.png
+
+# ---- 内部开发测试与一次性探针脚本（不随仓库分发，防误运行改图库） ----
+scripts/test_*.py
+scripts/test_*.js
+scripts/capture_unified_ui.js
+scripts/randomness_probe.py
+scripts/cam_persp_*.py
+scripts/*_eval.py

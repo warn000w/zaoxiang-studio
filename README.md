@@ -46,7 +46,7 @@
    - **支持你自己下载的任意自定义 LoRA 与微调底模**，不再需要改代码登记：放进去在界面点「刷新模型/LoRA 列表」就能看到！
      - 自定义 LoRA 会显示在列表末尾带「自定义」标记，注意只勾选与当前底模匹配的架构（MOSS 配 MOSS，H3 配 H3）；
      - 自定义未登记底模会自动按文件名猜测架构（名字含 `h3`/`minimax`/`fineview` 走 H3 管线，其余走 MOSS 管线），选错架构可在该底模说明下方一键切换「按 MOSS 管线 / 按 H3-Image 管线」。
-3. **双击 `app/一键启动.bat`**：
+3. **双击 `app/一键启动.bat`**（不想要图形窗口的话，也可以直接双击根目录的 `start_stack.bat`：纯后台启动，同样自动找路径和装依赖插件，启动后自动帮你打开浏览器）：
    - 首次启动会自动完成三件事：自动寻找你的 ComfyUI 安装目录（非默认盘也能找到）、自动安装缺失的后端 Python 依赖、自动下载安装骨架/深度预处理插件 `comfyui_controlnet_aux`（已装好的每次启动秒跳过，不拖慢速度）；
    - 启动完成后浏览器打开 `http://127.0.0.1:8000` 即可刷图。
    - 可选增强：模型路径较多想走 ComfyUI `extra_model_paths.yaml` 映射的，可复制 `extra_model_paths.example.yaml` 改名后修改路径（不配也能直接用 ComfyUI 默认 models 目录）；如果模型放在自定义特殊文件夹，可在 `app/local_paths.json` 里配置 `{"extra_model_dirs": ["你的目录"], "extra_lora_dirs": ["你的LoRA目录"]}`（该文件已被 gitignore 不会上传）。

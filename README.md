@@ -40,7 +40,7 @@
 > 全程不用你自己装 Python、不用敲 `pip` 命令：门户缺 Python 依赖时，启动器会自动用 ComfyUI 自带的 Python 下载安装到 `app/pydeps`。
 
 1. **装最新版 ComfyUI Windows 便携版**（建议 ComfyUI 0.3.75 或更新版本，已原生内置 MOSS / H3-Image / MoGe 节点）。解压到任意盘任意目录即可（不要求放在 D 盘）。
-2. **放进你的模型和 LoRA**：
+2. **放进你的模型和 LoRA**（**仅支持 MOSS-Image 系与 MiniMax H3-Image 系模型/LoRA**，Flux、SDXL、Z-Image、Qwen-Image 等其他架构不能用；ComfyUI 目录里混放的其他模型底模会自动过滤不显示，避免误选）：
    - 底模 `.safetensors` 放进 ComfyUI 的 `models/diffusion_models/`（或本项目的 `models/diffusion_models/`）；
    - LoRA `.safetensors` 放进 ComfyUI 的 `models/loras/`（或本项目的 `models/loras/`）；
    - **支持你自己下载的任意自定义 LoRA 与微调底模**，不再需要改代码登记：放进去在界面点「刷新模型/LoRA 列表」就能看到！

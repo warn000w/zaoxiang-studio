@@ -706,10 +706,33 @@ def clamp_steps(name: str = None, steps=None) -> int:
 UNET_NEEDS_OK = {MOSS_UNET_BASE}
 
 
+# 明显不属于 MOSS / H3-Image 家族的底模文件名关键词：小白若把多个模型混放在同一 ComfyUI models 目录，
+# 自动忽略这些异构模型，避免出现在自定义底模列表里被误选报错。
+UNSUPPORTED_UNET_KEYWORDS = (
+    "flux", "sdxl", "sd_xl", "sd15", "sd_15", "sd-1", "sd_1", "sd1.5", "xl_base", "sd3", "sd3.5", "sd3_5", "z_image", "z-image", "zimage",
+    "qwen_image", "qwen-image", "qwenimage", "wan2", "wanx", "lumina", "hunyuan", "kolors", "kolors",
+    "stable_diffusion", "illustrious", "noobai", "pony", "chroma", "hidream", "omnigen",
+)
+
+
+def is_unsupported_unet_name(name: str) -> bool:
+    """仅用于未登记底模的自动识别排除；若在 UNET_META 内置白名单或用户已手动指定过架构则一律尊重不拦。"""
+    fn = Path(str(name or "")).name
+    if fn in UNET_META:
+        return False
+    custom_map = _load_custom_unet_arch()
+    if custom_map.get(fn) in ("moss", "h3image"):
+        return False
+    low = fn.lower()
+    return any(k in low for k in UNSUPPORTED_UNET_KEYWORDS)
+
+
 def unet_readable(name: str) -> bool:
     """底模是否可用：白名单内照旧（含 .ok 完整标记）；未登记的自定义 .safetensors 只要文件真实存在且体积完整即放行"""
     fn = Path(str(name or "")).name
     if not fn.endswith(".safetensors"):
+        return False
+    if is_unsupported_unet_name(fn):
         return False
     if fn in UNET_META:
         if name in UNET_NEEDS_OK:
@@ -736,6 +759,8 @@ def list_unets() -> List[dict]:
             for p in sorted(d.glob("*.safetensors")):
                 if p.name.startswith("_") or p.name in seen or not p.is_file():
                     continue
+                if is_unsupported_unet_name(p.name):
+                    continue  # 明确属于 Flux/SDXL/Z-Image 等其他家族的底模自动过滤，避免混在目录里误选报错
                 seen.add(p.name)
                 if not unet_readable(p.name):
                     continue  # 分段下载未完成（缺 .ok）或文件太小视为不完整

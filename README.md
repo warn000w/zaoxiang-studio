@@ -1,6 +1,24 @@
-# 造相 · ZaoXiang
+# 造相工坊 · ZaoXiang Studio
 
-本地 AI 图像生成门户，后端基于 FastAPI + ComfyUI，前端为原生 HTML/JS 单页应用。支持 MOSS 与 MiniMax H3-Image 多底模架构（由能力表 `caps` 集中驱动前后端显隐），内置普通文生图、参考图改图、颜色/深度控制、手摆 3D 透视骨架姿势参考等玩法。
+> 名称说明：「造相」为早期项目沿用的名字（本项目最初曾适配阿里 Z-Image，现已全面转向 MOSS 与 MiniMax H3-Image 多底模）。本项目是基于 ComfyUI 的独立本地生图工作台，非阿里 Z-Image 官方项目。
+
+本地 AI 图像生成工作台（基于 FastAPI + ComfyUI），支持 MOSS 与 MiniMax H3-Image 多底模架构（由能力表 `caps` 集中驱动前后端显隐），内置普通文生图、参考图改图、颜色/深度控制、手摆 3D 透视骨架姿势参考等玩法。
+
+## 小白最省心：建议直接交给「AI 代理」帮你安装
+如果你平时不写代码、没装过 Python，也不想研究环境变量和命令行，**最省事的方式不是自己照教程一步步敲，而是把这个项目直接交给你电脑上的 AI 代理**（比如豆包工作、Claude Code、Cursor、Codex 等支持操作本机命令行和文件的 AI 助手）。
+
+1. 把整个仓库下载下来解压（或复制仓库链接 `https://github.com/warn000w/zaoxiang-studio` 发给你的 AI 代理）。
+2. **把下面这段话原样复制发给你的 AI 代理**，它就能在你的电脑上代你完成下载、环境安装、模型接入和启动验证：
+
+> 请帮我在当前 Windows 电脑上部署开源项目「造相工坊 · ZaoXiang Studio」（仓库地址：https://github.com/warn000w/zaoxiang-studio ，如果本地已有解压好的项目文件夹就直接使用它）。请你自己执行命令和修改文件，不要让我手敲命令：  
+> 1. 检查我电脑上是否已安装 ComfyUI Windows 便携版（最新版，内含 `python_embeded`）；没有的话帮我从官方渠道下载解压到合适的位置。  
+> 2. 确认项目代码完整（含 `app/run_portal.py`、`app/server.py`、`app/启动与清理.ps1`）。  
+> 3. 问一问我已下载的模型和 LoRA 放在哪个文件夹，帮我放好或正确关联（优先放进 ComfyUI 的 `models/diffusion_models` 与 `models/loras` 目录，或按项目 README 配置外部目录），不要移动或删除我已有的模型权重和图库文件。  
+> 4. 运行项目启动器 `app/启动与清理.ps1 -Action start`（或在启动器面板点「一键启动」）。项目会自动用 ComfyUI 自带 Python 安装后端依赖到 `app/pydeps` 并自动补装骨架插件，请帮我等待并查看日志排错。  
+> 5. 确认 `http://127.0.0.1:8000/api/health` 返回 200、ComfyUI 8188 端口正常后，把电脑端访问地址和手机端局域网访问地址一起告诉我，并简单教我怎么切换模型和勾选 LoRA。  
+> 6. 注意保护我的隐私：不要上传我的模型文件、图库、本地 `settings.json` 或 `.portal_token` 到任何外部地方。
+
+3. AI 代理装好以后，以后日常使用你不用再找它：直接双击 `app/一键启动.bat` 就能一键启动或停止服务。
 
 ## 功能特性
 - **多底模架构适配**：MOSS SFT / Base / Dirty-Moss V3 / SNOFS 与 MiniMax H3-Image / FineView，切换底模自动切换采样口径与推荐步数。
@@ -14,14 +32,22 @@
 - `custom_nodes/zaoxiang_noise/`：自研 ComfyUI 随机性辅助节点源码（放到 ComfyUI `custom_nodes/` 下使用）。
 - `scripts/`：模型/工作流资产安装脚本、3D 骨骼预设生成器与复用工具。
 - `docs/`：开发日志与前期模型/LoRA 调研记录。
-- `extra_model_paths.yaml`：ComfyUI 外部模型目录映射（请按自己实际模型存放路径修改 `base_path`）。
+- `extra_model_paths.example.yaml`：可选的外部模型目录映射模板（不配则直接用 ComfyUI 自带 models 目录）。
 
-## 部署与启动（Windows）
-1. 安装并准备好 **ComfyUI Windows 便携版**（Python 3.11/3.12 独立环境）。
-2. 将 `custom_nodes/zaoxiang_noise` 复制到 ComfyUI 的 `custom_nodes/` 目录中（或按 ComfyUI 管理器安装缺失的控制/深度节点依赖）。
-3. 安装门户 Python 依赖：用 Python 环境执行 `pip install -r app/requirements.txt`。
-4. 修改 `extra_model_paths.yaml` 中的模型路径指向你自己的模型文件夹；将支持的底模权重放入 `diffusion_models`、LoRA 放入 `loras`（权重文件不随本仓库分发，请自行准备）。
-5. 双击 `app/一键启动.bat` 或运行 `start_stack.bat` 启动门户与 ComfyUI，浏览器访问 `http://127.0.0.1:8000`。
+## 小白快速部署（Windows，三步搞定）
+> 全程不用你自己装 Python、不用敲 `pip` 命令：门户缺 Python 依赖时，启动器会自动用 ComfyUI 自带的 Python 下载安装到 `app/pydeps`。
+
+1. **装最新版 ComfyUI Windows 便携版**（建议 ComfyUI 0.3.75 或更新版本，已原生内置 MOSS / H3-Image / MoGe 节点）。解压到任意盘任意目录即可（不要求放在 D 盘）。
+2. **放进你的模型和 LoRA**：
+   - 底模 `.safetensors` 放进 ComfyUI 的 `models/diffusion_models/`（或本项目的 `models/diffusion_models/`）；
+   - LoRA `.safetensors` 放进 ComfyUI 的 `models/loras/`（或本项目的 `models/loras/`）；
+   - **支持你自己下载的任意自定义 LoRA 与微调底模**，不再需要改代码登记：放进去在界面点「刷新模型/LoRA 列表」就能看到！
+     - 自定义 LoRA 会显示在列表末尾带「自定义」标记，注意只勾选与当前底模匹配的架构（MOSS 配 MOSS，H3 配 H3）；
+     - 自定义未登记底模会自动按文件名猜测架构（名字含 `h3`/`minimax`/`fineview` 走 H3 管线，其余走 MOSS 管线），选错架构可在该底模说明下方一键切换「按 MOSS 管线 / 按 H3-Image 管线」。
+3. **双击 `app/一键启动.bat`**：
+   - 首次启动会自动完成三件事：自动寻找你的 ComfyUI 安装目录（非默认盘也能找到）、自动安装缺失的后端 Python 依赖、自动下载安装骨架/深度预处理插件 `comfyui_controlnet_aux`（已装好的每次启动秒跳过，不拖慢速度）；
+   - 启动完成后浏览器打开 `http://127.0.0.1:8000` 即可刷图。
+   - 可选增强：模型路径较多想走 ComfyUI `extra_model_paths.yaml` 映射的，可复制 `extra_model_paths.example.yaml` 改名后修改路径（不配也能直接用 ComfyUI 默认 models 目录）；如果模型放在自定义特殊文件夹，可在 `app/local_paths.json` 里配置 `{"extra_model_dirs": ["你的目录"], "extra_lora_dirs": ["你的LoRA目录"]}`（该文件已被 gitignore 不会上传）。
 
 ## 启动器、手机与局域网访问说明（他人下载使用必看）
 - **一键启动器**：双击 `app/一键启动.bat` 打开图形面板（启动/停止双服务、清理图库、清理生成记录、复制手机地址）。

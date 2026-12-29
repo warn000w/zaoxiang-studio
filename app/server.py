@@ -35,11 +35,70 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 THUMB_DIR = OUTPUT_DIR / "_thumbs"
 # 图片编辑：img2img 的源图必须先落在 ComfyUI 的 input 目录（LoadImage 只认这里），
 # 提交时复制一份唯一命名的临时副本，出图后立刻删除，不在 ComfyUI 目录留垃圾。
-COMFY_INPUT = Path(r"D:\ComfyUI_windows_portable\ComfyUI\input")
-# 底模目录：与 extra_model_paths.yaml 里 diffusion_models 映射到同一处
+# ComfyUI 根目录：优先用启动器传入的环境变量 ZX_COMFY_ROOT（自动探测本机路径），回退默认 D 盘便携目录
+COMFY_ROOT = Path(os.environ.get("ZX_COMFY_ROOT") or r"D:\ComfyUI_windows_portable")
+COMFY_INPUT = COMFY_ROOT / "ComfyUI" / "input"
+try:
+    COMFY_INPUT.mkdir(parents=True, exist_ok=True)
+except Exception:
+    pass
+# 默认主模型目录（保留本项目 models 目录兼容原有用法）与 ComfyUI 原生模型目录合并扫描
 MODEL_DIR = BASE_DIR / "models" / "diffusion_models"
-# LoRA 目录：同上，extra_model_paths.yaml 里 loras 映射到这里
 LORA_DIR = BASE_DIR / "models" / "loras"
+LOCAL_PATHS_FILE = APP_DIR / "local_paths.json"
+CUSTOM_MODELS_FILE = APP_DIR / "custom_models.json"
+
+
+def _load_local_path_lists() -> tuple:
+    """读取可选的 app/local_paths.json（本地私有文件不入库）：extra_model_dirs / extra_lora_dirs 支持用户放其他盘的模型目录。"""
+    try:
+        import json
+        if LOCAL_PATHS_FILE.is_file():
+            data = json.loads(LOCAL_PATHS_FILE.read_text(encoding="utf-8"))
+            em = [Path(str(x)) for x in (data.get("extra_model_dirs") or []) if str(x).strip()]
+            el = [Path(str(x)) for x in (data.get("extra_lora_dirs") or []) if str(x).strip()]
+            return em, el
+    except Exception:
+        pass
+    return [], []
+
+
+def _uniq_dirs(dirs) -> list:
+    out, seen = [], set()
+    for d in dirs:
+        key = str(d).rstrip("\\/").lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(Path(d))
+    return out
+
+
+_extra_md, _extra_ld = _load_local_path_lists()
+MODEL_DIRS = _uniq_dirs([MODEL_DIR, COMFY_ROOT / "ComfyUI" / "models" / "diffusion_models"] + list(_extra_md))
+LORA_DIRS = _uniq_dirs([LORA_DIR, COMFY_ROOT / "ComfyUI" / "models" / "loras"] + list(_extra_ld))
+
+
+def _find_in_dirs(dirs, filename) -> Path | None:
+    """在多个候选目录里找同名文件，只取纯文件名防路径穿越。"""
+    fn = Path(str(filename or "")).name
+    if not fn:
+        return None
+    for d in dirs:
+        try:
+            p = d / fn
+            if p.is_file():
+                return p
+        except Exception:
+            pass
+    return None
+
+
+def lora_exists(name) -> bool:
+    return _find_in_dirs(LORA_DIRS, name) is not None
+
+
+def find_model_file(name) -> Path | None:
+    return _find_in_dirs(MODEL_DIRS, name)
 # 默认底模：Z-Image 架构已按主人要求整体移除，默认落到 MOSS-Image
 DEFAULT_UNET = "moss_image_sft_int8_convrot.safetensors"
 # 门户设置落盘，避免重启后模式/步数/底模被重置
@@ -448,12 +507,50 @@ def _merge_node_available() -> bool:
     return ok
 
 
+def _load_custom_unet_arch() -> dict:
+    try:
+        import json
+        if CUSTOM_MODELS_FILE.is_file():
+            d = json.loads(CUSTOM_MODELS_FILE.read_text(encoding="utf-8"))
+            m = d.get("unet_arch") if isinstance(d, dict) else {}
+            return m if isinstance(m, dict) else {}
+    except Exception:
+        pass
+    return {}
+
+
+def save_custom_unet_arch(name: str, arch: str) -> None:
+    try:
+        import json
+        d = _load_custom_unet_arch() if False else None
+    except Exception:
+        pass
+    data = {"unet_arch": {}}
+    try:
+        import json
+        if CUSTOM_MODELS_FILE.is_file():
+            old = json.loads(CUSTOM_MODELS_FILE.read_text(encoding="utf-8"))
+            if isinstance(old, dict) and isinstance(old.get("unet_arch"), dict):
+                data["unet_arch"] = old["unet_arch"]
+        data["unet_arch"][name] = arch
+        CUSTOM_MODELS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def arch_of_unet(name: str = None) -> str:
-    """底模 → 架构。未登记的按 MOSS 处理（老底模全在 MOSS 名下）"""
+    """底模 → 架构。内置白名单按登记；未登记自定义底模优先读用户手动指定，其次按文件名关键词猜，默认 MOSS。"""
     key = (name if name is not None else unet_name()) or ""
     for arch, unets in ARCH_UNETS.items():
         if key in unets:
             return arch
+    custom_map = _load_custom_unet_arch()
+    v = str(custom_map.get(key) or "").strip().lower()
+    if v in ("moss", "h3image"):
+        return v
+    low = key.lower()
+    if any(t in low for t in ("h3", "minimax", "fineview", "hailuo")):
+        return "h3image"
     return "moss"
 
 
@@ -470,34 +567,34 @@ def arch_caps() -> dict:
         # H3 LoRA 是模型侧外挂（LoraLoaderModelOnly）；只登记了 h3image 且文件真实存在才开放，
         # 避免空列表还显示 LoRA 面板。Kook 等平台内模型没下载到本地时不会出现在这里。
         c["lora"] = any(
-            (m.get("arch") == "h3image") and (LORA_DIR / n).is_file()
+            (m.get("arch") == "h3image") and lora_exists(n)
             for n, m in LORA_META.items()
         )
-        c["char_swap"] = bool(c["refs"] and (LORA_DIR / H3_CHAR_SWAP_LORA).is_file())
+        c["char_swap"] = bool(c["refs"] and lora_exists(H3_CHAR_SWAP_LORA))
         c["refine"] = bool(c["refs"])
         c["mask_edit"] = bool(c["refs"])
-        c["speed"] = bool(c["refs"] and (LORA_DIR / H3_PDMD_LORA).is_file()
+        c["speed"] = bool(c["refs"] and lora_exists(H3_PDMD_LORA)
                              and sampling_of(unet_name()).get("supports_speed", True))
         return c
-    c["img_edit"] = (LORA_DIR / EDIT_LORA).is_file()
+    c["img_edit"] = lora_exists(EDIT_LORA)
     # 编辑专线的多图槽与内容 LoRA 都只依赖编辑 LoRA 本体，跟着 img_edit 一起开关
     c["edit_refs"] = c["img_edit"] and EDIT_REF_MAX > 1
     c["edit_ref_max"] = int(EDIT_REF_MAX) if c["edit_refs"] else 0
     c["edit_lora"] = c["img_edit"]
-    c["color_depth_control"] = ((LORA_DIR / CONTROL_LORA).is_file()
+    c["color_depth_control"] = (lora_exists(CONTROL_LORA)
                                 and (MOGE_DIR / MOGE_FILE).is_file())
-    c["pose_skeleton"] = (LORA_DIR / POSE_LORA).is_file()
+    c["pose_skeleton"] = lora_exists(POSE_LORA)
     if c["pose_skeleton"]:
         c["pose_multi"] = POSE_MAX_BODIES >= 2
         c["pose_recommend"] = POSE_PRESETS_FILE.is_file()
     c["randomness"] = True
     c["pose_gallery"] = (POSE_GALLERY_DIR / "data" / "pose-zh.json").is_file()
-    c["pose_depth"] = (LORA_DIR / CONTROL_LORA).is_file() and DA2_CKPT_PATH.is_file()
+    c["pose_depth"] = lora_exists(CONTROL_LORA) and DA2_CKPT_PATH.is_file()
     c["pose_depth_defaults"] = ({"strength": POSE_DEPTH_DEFAULT_STRENGTH, "start": POSE_DEPTH_DEFAULT_START,
                                  "end": POSE_DEPTH_DEFAULT_END} if c["pose_depth"] else None)
     c["pose_extract_depth"] = DA2_CKPT_PATH.is_file()
     c["pose_extract_skel"] = (DWPOSE_BBOX_PATH.is_file() and DWPOSE_POSE_PATH.is_file()
-                              and (LORA_DIR / POSE_LORA).is_file())
+                              and lora_exists(POSE_LORA))
     c["pose"] = bool(c["pose_skeleton"] or c["pose_gallery"] or c["pose_depth"] or c["pose_extract_skel"])
     c["fusion"] = bool(_merge_node_available() and (MODEL_DIR / MOSS_UNET_BASE).is_file()
                        and (MODEL_DIR / MOSS_UNET_SFT).is_file())
@@ -554,9 +651,13 @@ def unet_name() -> str:
 
 
 def sampling_of(name: str = None) -> dict:
-    """按底模返回采样口径（sampler / cfg / 步数 / 默认步数）；未登记的底模回落 SFT"""
+    """按底模返回采样口径（sampler / cfg / 步数 / 默认步数）；未登记的自定义底模按所属架构回落默认口径"""
     key = name if name is not None else unet_name()
-    return UNET_SAMPLING.get(key) or UNET_SAMPLING[MOSS_UNET_SFT]
+    if key in UNET_SAMPLING:
+        return UNET_SAMPLING[key]
+    if arch_of_unet(key) == "h3image" and H3_UNET in UNET_SAMPLING:
+        return UNET_SAMPLING[H3_UNET]
+    return UNET_SAMPLING[MOSS_UNET_SFT]
 
 
 def step_options(name: str = None) -> tuple:
@@ -597,39 +698,56 @@ UNET_NEEDS_OK = {MOSS_UNET_BASE}
 
 
 def unet_readable(name: str) -> bool:
-    """底模是否可用：白名单 + 文件存在 +（必要时）.ok 完整标记"""
-    if name not in UNET_META:
+    """底模是否可用：白名单内照旧（含 .ok 完整标记）；未登记的自定义 .safetensors 只要文件真实存在且体积完整即放行"""
+    fn = Path(str(name or "")).name
+    if not fn.endswith(".safetensors"):
         return False
-    if not (MODEL_DIR / name).is_file():
+    if fn in UNET_META:
+        if name in UNET_NEEDS_OK:
+            # 白名单分段下载标记保留在原 MODEL_DIR 判断（同时兼容 ComfyUI 目录）
+            if not (_find_in_dirs(MODEL_DIRS, name) and _find_in_dirs(MODEL_DIRS, name + ".ok")):
+                return False
+        p = _find_in_dirs(MODEL_DIRS, name)
+        return p is not None and p.is_file()
+    p = find_model_file(fn)
+    try:
+        return p is not None and p.is_file() and p.stat().st_size > 50 * 1024 * 1024
+    except Exception:
         return False
-    if name in UNET_NEEDS_OK and not (MODEL_DIR / (name + ".ok")).is_file():
-        return False
-    return True
 
 
 def list_unets() -> List[dict]:
-    """扫描底模目录，返回前端下拉可用的列表（只上架 UNET_META 白名单内的底模）"""
+    """扫描全部底模目录：已登记底模带中文说明优先排列；用户自己放进来的未登记底模也自动上架（标记 custom）。"""
     items = []
+    seen = set()
     try:
-        for p in sorted(MODEL_DIR.glob("*.safetensors")):
-            if p.name.startswith("_") or not p.is_file():
+        for d in MODEL_DIRS:
+            if not d.is_dir():
                 continue
-            meta = UNET_META.get(p.name)
-            if not meta:
-                # 未登记的底模不属于门户支持的架构，不上架，避免误选后生成报错
-                continue
-            if not unet_readable(p.name):
-                continue  # 分段下载未完成（缺 .ok）也先不上架
-            label, note = meta
-            items.append({"name": p.name, "label": label, "note": note,
-                          "arch": arch_of_unet(p.name),
-                          "size_gb": round(p.stat().st_size / 1073741824, 2)})
-        items.sort(key=lambda it: UNET_ORDER.index(it["name"]) if it["name"] in UNET_ORDER else 999)
+            for p in sorted(d.glob("*.safetensors")):
+                if p.name.startswith("_") or p.name in seen or not p.is_file():
+                    continue
+                seen.add(p.name)
+                if not unet_readable(p.name):
+                    continue  # 分段下载未完成（缺 .ok）或文件太小视为不完整
+                meta = UNET_META.get(p.name)
+                arch = arch_of_unet(p.name)
+                size_gb = round(p.stat().st_size / 1073741824, 2)
+                if meta:
+                    label, note = meta
+                    items.append({"name": p.name, "label": label, "note": note, "arch": arch, "custom": False, "size_gb": size_gb})
+                else:
+                    arch_label = "H3-Image" if arch == "h3image" else "MOSS"
+                    note = (f"自定义底模（未内置说明），当前按【{arch_label}】管线与推荐步数运行；"
+                            f"如果它属于另一种架构，点下方切换管线按钮即可。")
+                    items.append({"name": p.name, "label": p.stem + "（自定义）", "note": note,
+                                  "arch": arch, "custom": True, "size_gb": size_gb})
+        items.sort(key=lambda it: UNET_ORDER.index(it["name"]) if it["name"] in UNET_ORDER else (900 if it.get("custom") else 999))
     except Exception:
         pass
     if not items:
-        items = [{"name": DEFAULT_UNET, "label": "MOSS-Image 5B SFT", "note": "",
-                  "arch": "moss", "size_gb": 0}]
+        items = [{"name": DEFAULT_UNET, "label": "MOSS-Image 5B SFT", "note": "未在模型目录扫描到 .safetensors 底模，请把底模放进 ComfyUI 的 models/diffusion_models 或门户 models/diffusion_models 后点击刷新。",
+                  "arch": "moss", "custom": False, "size_gb": 0}]
     return items
 
 # ===== LoRA =====
@@ -699,56 +817,71 @@ LORA_META = {
                 "本地没有原始 safetensors 时不会出现在 LoRA 列表。"},
 }
 
+# 普通手动 LoRA 列表隐藏保护：内部专线（编辑/色深控制/骨架姿势）会自动挂载的控制 LoRA 绝不让用户手动叠加，
+# 也不改原 INTERNAL_LORAS 集合以免影响其它代码逻辑。
+USER_HIDDEN_LORAS = set(INTERNAL_LORAS) | {
+    "moss_image_edit_lora_rank_64_bf16.safetensors",
+    "moss_image_color_depth_control.safetensors",
+    "moss_image_sft_pose_control_lora.safetensors",
+}
+
 def list_loras() -> List[dict]:
-    """扫描 LoRA 目录，返回当前架构下前端可勾选的列表（按架构过滤，防止跨架构混入）。
-    同时下发强度上限 max，供前端把滑块范围放开（如年龄滑块 0–5）。"""
+    """扫描全部 LoRA 目录：已登记 LoRA 按当前架构过滤；未登记的自定义 LoRA 也上架到「自定义」分组，让小白丢进文件就能用。"""
     arch = current_arch()
     items = []
+    seen = set()
     try:
-        for p in sorted(LORA_DIR.glob("*.safetensors")):
-            if p.name.startswith("_") or p.name in INTERNAL_LORAS or not p.is_file():
+        for d in LORA_DIRS:
+            if not d.is_dir():
                 continue
-            meta = LORA_META.get(p.name)
-            if meta is None:
-                # 未登记文件：不预判架构，不上架，避免误挂到不兼容的底模
-                continue
-            if meta["arch"] != arch:
-                continue  # 别的架构的 LoRA 在当前架构下直接隐藏
-            items.append({"name": p.name, "label": meta["label"], "note": meta["note"],
-                          "arch": meta["arch"], "max": meta["max"],
-                          "default": float(meta.get("default", 0.8)),
-                          "size_mb": round(p.stat().st_size / 1048576, 2)})
+            for p in sorted(d.glob("*.safetensors")):
+                if p.name.startswith("_") or p.name in USER_HIDDEN_LORAS or p.name in seen or not p.is_file():
+                    continue
+                seen.add(p.name)
+                meta = LORA_META.get(p.name)
+                if meta is None:
+                    items.append({"name": p.name, "label": p.stem, "note": "自定义 LoRA：未内置说明，请确认它与当前底模架构匹配（MOSS 配 MOSS，H3 配 H3），强度建议从 0.6~0.8 试起。",
+                                  "arch": "custom", "max": 1.5, "default": 0.8,
+                                  "size_mb": round(p.stat().st_size / 1048576, 2)})
+                    continue
+                if meta["arch"] != arch:
+                    continue
+                items.append({"name": p.name, "label": meta["label"], "note": meta["note"],
+                              "arch": meta["arch"], "max": meta["max"],
+                              "default": float(meta.get("default", 0.8)),
+                              "size_mb": round(p.stat().st_size / 1048576, 2)})
     except Exception:
         pass
+    # 已登记排前面，自定义排后面，保持列表干净
+    items.sort(key=lambda it: (1 if it.get("arch") == "custom" else 0))
     return items
 
 def normalize_loras(raw) -> List[dict]:
-    """把前端传来的 LoRA 列表收敛成 [{name, strength}]，只保留当前架构下真实存在的文件。
-    强度上限按各 LoRA 登记的 max 夹（年龄滑块到 5，其余到 1）；同一文件重复提交只认第一个。"""
+    """收敛 LoRA 列表：已登记的严格按当前架构过滤；未登记的自定义 LoRA 只要文件真实存在且未被内置占用即放行。"""
     arch = current_arch()
     out, seen = [], set()
     for item in (raw or []):
         try:
-            name = str(item.get("name") or "").strip()
+            name = Path(str(item.get("name") or "").strip()).name
         except Exception:
             continue
-        if not name or name in seen or name.startswith("_") or name in INTERNAL_LORAS:
+        if not name or name in seen or name.startswith("_") or name in USER_HIDDEN_LORAS:
             continue
-        if not (LORA_DIR / name).is_file():
+        if not lora_exists(name):
             continue
         meta = LORA_META.get(name)
-        if meta is None or meta["arch"] != arch:
-            continue  # 跨架构或未登记的 LoRA 一律不挂
+        if meta is not None and meta["arch"] != arch:
+            continue  # 已登记的跨架构 LoRA 严格不挂，防止误混
         try:
-            s = float(item.get("strength", 0.8))
+            s_val = float(item.get("strength", 0.8))
         except Exception:
-            s = 0.8
-        upper = float(meta["max"])
-        s = max(0.0, min(upper, round(s, 2)))
-        if s <= 0:
-            continue  # 权重 0 等于不挂，别占一条链
+            s_val = 0.8
+        upper = float(meta["max"]) if meta is not None else 1.5
+        s_val = max(0.0, min(upper, round(s_val, 2)))
+        if s_val <= 0:
+            continue
         seen.add(name)
-        out.append({"name": name, "strength": s})
+        out.append({"name": name, "strength": s_val})
     return out
 
 def _add_custom_sampler(wf, model_src, positive, negative, latent_src, seed, steps,
@@ -946,7 +1079,7 @@ def build_h3_image_workflow(prompt: str, seed: int, width: int, height: int,
             "filename_prefix": prefix, "images": ["7", 0]}},
     }
     chain_loras = []
-    if speed and (LORA_DIR / H3_PDMD_LORA).is_file():
+    if speed and lora_exists(H3_PDMD_LORA):
         chain_loras.append({"name": H3_PDMD_LORA, "strength": 1.0})
     chain_loras.extend(loras or [])
     model_src = ["1", 0]
@@ -1378,6 +1511,8 @@ class ModeRequest(BaseModel):
     steps: Optional[int] = None
     # 底模：diffusion_models 目录里的 .safetensors 文件名
     unet: Optional[str] = None
+    # 自定义未登记底模可显式指定架构管线：moss / h3image
+    unet_arch: Optional[str] = None
     # 随机性强度五档：calm / steady / normal / wild / extreme
     randomness: Optional[str] = None
     # LoRA：传 [{name, strength}]，传空数组 = 全部关闭
@@ -1898,9 +2033,9 @@ def mode_state() -> dict:
         # 编辑专线：格式选项按 ComfyUI 节点支持的三种下发，默认官方 edit LoRA 格式
         "edit_formats": list(EDIT_FORMATS),
         "edit_format": EDIT_FORMAT_DEFAULT,
-        "edit_lora": (LORA_DIR / EDIT_LORA).is_file() and arch == "moss",
+        "edit_lora": lora_exists(EDIT_LORA) and arch == "moss",
         # 控制专线：适配器 + MoGe 是否就位
-        "control_lora": (LORA_DIR / CONTROL_LORA).is_file() and arch == "moss",
+        "control_lora": lora_exists(CONTROL_LORA) and arch == "moss",
         "moge": (MOGE_DIR / MOGE_FILE).is_file() and arch == "moss",
         "available": {"direct": True,
                       "edit": bool(caps.get("img_edit")),
@@ -1921,7 +2056,7 @@ def mode_state() -> dict:
 @app.post("/api/mode")
 def set_mode(req: ModeRequest):
     """切换模式 / 步数 / 底模 / LoRA / 负向；字段都可单独提交，至少给一个。"""
-    if all(v is None for v in (req.mode, req.steps, req.unet, req.randomness,
+    if all(v is None for v in (req.mode, req.steps, req.unet, req.unet_arch, req.randomness,
                                req.loras, req.negative, req.slg, req.fusion)):
         raise HTTPException(400, "没有要修改的设置")
     if req.mode is not None:
@@ -1930,16 +2065,34 @@ def set_mode(req: ModeRequest):
         STATE["mode"] = req.mode
     # 先处理底模切换（会把步数重置为该底模推荐默认步数），后处理显式 steps，
     # 避免同一请求同时传 unet + steps 时显式 steps 被底模默认值覆盖
+    if req.unet_arch is not None and req.unet is None:
+        # 允许对当前选中的自定义底模单独改架构
+        cur_name = STATE.get("unet") or ""
+        ua = str(req.unet_arch or "").strip().lower()
+        if ua not in ("moss", "h3image"):
+            raise HTTPException(400, "底模架构只能是 moss 或 h3image")
+        if cur_name not in UNET_META:
+            save_custom_unet_arch(cur_name, ua)
     if req.unet is not None:
-        name = (req.unet or "").strip()
-        # 只认白名单内且真实存在的文件，防止拼错文件名把生成任务打空
-        if name not in UNET_META:
-            raise HTTPException(400, "该底模不属于本门户支持的架构：" + name)
+        name = Path((req.unet or "").strip()).name
+        # 白名单内照旧；白名单外的真实 .safetensors 文件同样允许选用
+        if name not in UNET_META and not unet_readable(name):
+            raise HTTPException(400, "未在模型目录找到该底模文件（需大于 50MB 且扩展名为 .safetensors）：" + name)
         if not unet_readable(name):
             raise HTTPException(400, "底模文件不存在或未下载完整：" + name)
+        if req.unet_arch is not None:
+            ua = str(req.unet_arch or "").strip().lower()
+            if ua not in ("moss", "h3image"):
+                raise HTTPException(400, "底模架构只能是 moss 或 h3image")
+            if name not in UNET_META:
+                save_custom_unet_arch(name, ua)
         changed = (name != STATE.get("unet"))
+        arch_changed = (name in UNET_META or _load_custom_unet_arch().get(name)) and (current_arch() != arch_of_unet(name))
         STATE["unet"] = name
+        # 切底模或架构变化后按新底模推荐步数重置
         STATE["steps"] = default_steps(name)
+        # 切换底模架构后清掉不属于新架构的已登记 LoRA，避免跨架构误挂
+        STATE["loras"] = normalize_loras(STATE.get("loras") or [])
         # 切底模不再手动全卸模型：交给 ComfyUI DynamicVRAM 与 pinned RAM 缓存自动按需换出，
         # 保留共享编码器与已驻留权重，同架构多个 5GB 级底模在 24GB 显存可并存、切回更快。
     # 步数：按当前底模滑块范围校验，接受范围内任意整数步；超界或非整数明确 400 拒绝
@@ -1975,7 +2128,7 @@ def set_mode(req: ModeRequest):
         bad = []
         for it in (req.loras or []):
             n = str((it or {}).get("name") or "").strip()
-            if n and not (LORA_DIR / n).is_file():
+            if n and not lora_exists(n):
                 bad.append(n)
         STATE["loras"] = kept
         save_settings()
@@ -2300,7 +2453,7 @@ async def control_gen(req: ControlRequest):
             nm = Path(str(item.get("name") or "")).name
             if not nm or nm in reserved or nm in INTERNAL_LORAS or nm.startswith("_"):
                 continue
-            if (LORA_DIR / nm).is_file():
+            if lora_exists(nm):
                 try:
                     st_w = max(0.0, min(2.0, float(item.get("strength", 0.8) or 0.8)))
                 except (TypeError, ValueError):
@@ -2343,7 +2496,7 @@ def content_loras(names, limit: int, strength: float = 1.0) -> List[dict]:
         name = Path(str(n or "")).name
         if not name or name in reserved or name in INTERNAL_LORAS or name.startswith("_"):
             continue
-        if not (LORA_DIR / name).is_file():
+        if not lora_exists(name):
             continue
         out.append({"name": name, "strength": max(0.0, min(2.0, float(strength)))})
     return out
@@ -3209,7 +3362,7 @@ app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="fronte
 if __name__ == "__main__":
     import uvicorn
     print("=" * 50)
-    print("造相门户启动中...")
+    print("造相工坊 · ZaoXiang Studio 启动中...")
     print(f"ComfyUI: {COMFYUI}")
     print(f"图片目录: {OUTPUT_DIR}")
     print("门户: http://127.0.0.1:8000")

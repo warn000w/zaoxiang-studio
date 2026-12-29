@@ -15,6 +15,8 @@ extra_model_paths.yaml
 app/.portal_token
 app/_last_lan.txt
 app/launcher_local.txt
+app/custom_models.json
+app/local_paths.json
 app/_portal.log
 app/_portal.err.log
 

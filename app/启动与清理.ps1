@@ -172,13 +172,50 @@ function Get-MobileFullUrl {
     return $u
 }
 
+function Ensure-ComfyPlugins {
+    # 新版 ComfyUI 已原生内置 MOSS / H3 / MoGe 节点；唯一必补的社区插件是 comfyui_controlnet_aux（骨架/深度预处理）
+    $pluginDir = Join-Path $ComfyRoot 'ComfyUI\custom_nodes\comfyui_controlnet_aux'
+    if (Test-Path -LiteralPath $pluginDir) { return }
+    Write-Log '检测到未安装 comfyui_controlnet_aux（参考图提骨架/提深度用），首次自动下载安装（以后启动自动跳过）…'
+    $cnDir = Join-Path $ComfyRoot 'ComfyUI\custom_nodes'
+    if (-not (Test-Path -LiteralPath $cnDir)) { New-Item -ItemType Directory -Path $cnDir -Force | Out-Null }
+    $tmpZip = Join-Path $env:TEMP ('zx_cna_' + [Guid]::NewGuid().ToString('N').Substring(0,6) + '.zip')
+    $tmpExt = Join-Path $env:TEMP ('zx_cna_dir_' + [Guid]::NewGuid().ToString('N').Substring(0,6))
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri 'https://github.com/Fannovel16/comfyui_controlnet_aux/archive/refs/heads/main.zip' -OutFile $tmpZip -UseBasicParsing -TimeoutSec 180
+        Expand-Archive -Path $tmpZip -DestinationPath $tmpExt -Force
+        $inner = Get-ChildItem -LiteralPath $tmpExt -Directory | Select-Object -First 1
+        if ($inner) {
+            Move-Item -LiteralPath $inner.FullName -Destination $pluginDir -Force
+            Write-Log 'comfyui_controlnet_aux 源码已放入 custom_nodes，正在用 ComfyUI Python 安装其依赖…'
+            $pReq = Join-Path $pluginDir 'requirements.txt'
+            if (Test-Path -LiteralPath $pReq) {
+                & $ComfyPy -m pip install -r $pReq --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) { & $ComfyPy -m pip install -r $pReq --disable-pip-version-check 2>&1 | Out-Null }
+            }
+            Write-Log 'comfyui_controlnet_aux 安装流程结束（个别预处理器依赖下载慢不影响文生图主流程）。'
+        }
+    } catch {
+        Write-Log "自动安装 comfyui_controlnet_aux 未完成（不影响基础文生图）：$($_.Exception.Message)"
+    } finally {
+        Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $tmpExt -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Start-Comfy([switch]$NoWait) {
     if (Test-Listening 8188) { Write-Log 'ComfyUI 已在运行（8188），跳过启动'; return $true }
-    Write-Log '启动 ComfyUI（外部模型 + 外部图库，关闭网页资产扫描减负）…'
+    Write-Log "启动 ComfyUI（目录：$ComfyRoot；外部图库：$GalleryDir）…"
     $argList = @('-s', $ComfyMain, '--windows-standalone-build',
-                 '--extra-model-paths-config', $YamlPath,
                  '--output-directory', $GalleryDir,
                  '--port', '8188', '--disable-assets')
+    # 只有 yaml 存在时才传给 ComfyUI，避免 ComfyUI 因找不到 yaml 文件直接崩溃
+    if (Test-Path -LiteralPath $YamlPath) {
+        $argList += @('--extra-model-paths-config', $YamlPath)
+    } else {
+        Write-Log '未发现 extra_model_paths.yaml：将使用 ComfyUI 自带 models 目录或门户 models 目录'
+    }
     $logDir = Join-Path $BaseDir 'logs'
     if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
     Start-Process -FilePath $ComfyPy -ArgumentList $argList -WorkingDirectory $ComfyRoot -WindowStyle Hidden `
@@ -190,14 +227,41 @@ function Start-Comfy([switch]$NoWait) {
     return $false
 }
 
+function Ensure-PortalDeps {
+    $pyDeps = Join-Path $AppDir 'pydeps'
+    $reqFile = Join-Path $AppDir 'requirements.txt'
+    $probeCode = "import sys; sys.path.insert(0, r'$pyDeps'); import fastapi, uvicorn, websockets, requests, pydantic; from PIL import Image"
+    & $ComfyPy -c $probeCode 2>$null
+    if ($LASTEXITCODE -eq 0) { return $true }
+    Write-Log '首次运行检测到门户依赖未安装，正在用 ComfyUI 自带 Python 自动安装到 app/pydeps（无需你自己装 Python）…'
+    if (Test-Path -LiteralPath $reqFile) {
+        & $ComfyPy -m pip install -r $reqFile --target $pyDeps --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Log '镜像源未完成，换官方 PyPI 源重试…'
+            & $ComfyPy -m pip install -r $reqFile --target $pyDeps --disable-pip-version-check 2>&1 | Out-Null
+        }
+        & $ComfyPy -c $probeCode 2>$null
+        if ($LASTEXITCODE -eq 0) { Write-Log '门户依赖自动安装成功'; return $true }
+        Write-Log '自动安装依赖未通过，请检查网络连接（需能访问 PyPI 下载 fastapi/uvicorn）'
+        return $false
+    }
+    return $false
+}
+
 function Start-Portal([switch]$NoWait) {
     if (Test-Listening 8000) { Write-Log '门户后端已在运行（8000），跳过启动'; return $true }
     Write-Log '启动门户后端…'
     $logFile = Join-Path $AppDir '_portal.log'
     $errFile = Join-Path $AppDir '_portal.err.log'
-    Start-Process -FilePath $SandboxPy -ArgumentList "`"$AppDir\run_portal.py`"" `
-        -WorkingDirectory $AppDir -WindowStyle Hidden `
-        -RedirectStandardOutput $logFile -RedirectStandardError $errFile
+    $oldEnvComfy = $env:ZX_COMFY_ROOT
+    $env:ZX_COMFY_ROOT = $ComfyRoot
+    try {
+        Start-Process -FilePath $SandboxPy -ArgumentList "`"$AppDir\run_portal.py`"" `
+            -WorkingDirectory $AppDir -WindowStyle Hidden `
+            -RedirectStandardOutput $logFile -RedirectStandardError $errFile
+    } finally {
+        if ($null -ne $oldEnvComfy) { $env:ZX_COMFY_ROOT = $oldEnvComfy } else { Remove-Item Env:ZX_COMFY_ROOT -ErrorAction SilentlyContinue }
+    }
     if ($NoWait) { return $true }
     if (Wait-Http "$PortalUrl/api/mode" 60) { Write-Log '门户后端已就绪'; return $true }
     $tail = ''
@@ -351,7 +415,10 @@ function Update-LanMemory {
 }
 
 function Invoke-StartAll {
-    # 并行拉起两个独立进程再分别等待就绪：门户 Python 导入仅 ~0.4s，无需排在 ComfyUI 后面干等
+    # 首次部署自动补齐 pydeps 依赖与 comfyui_controlnet_aux 插件（已装好的每次秒跳过，不拖慢启动）
+    Ensure-ComfyPlugins
+    Ensure-PortalDeps | Out-Null
+    # 并行拉起两个独立进程再分别等待就绪
     $launchedA = Start-Comfy -NoWait
     $launchedB = Start-Portal -NoWait
     $a = $launchedA -and (Wait-Http "$ComfyUrl/system_stats" 180)
@@ -571,7 +638,7 @@ function New-LauncherForm {
     $fMain    = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
 
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = '造相 · 本地刷图台'
+    $form.Text = '造相工坊 · ZaoXiang Studio'
     $form.ClientSize = New-Object System.Drawing.Size(664, 592)
     $form.StartPosition = 'CenterScreen'
     $form.BackColor = $cBg
@@ -592,7 +659,7 @@ function New-LauncherForm {
     $form.Controls.Add($logo)
 
     $title = New-Object System.Windows.Forms.Label
-    $title.Text = '造相 · 本地刷图台'
+    $title.Text = '造相工坊'
     $title.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 16, [System.Drawing.FontStyle]::Bold)
     $title.ForeColor = $cText
     $title.BackColor = $cBg
@@ -600,7 +667,7 @@ function New-LauncherForm {
     $form.Controls.Add($title)
 
     $sub = New-Object System.Windows.Forms.Label
-    $sub.Text = 'MOSS-Image · H3-Image 本地创作工坊'
+    $sub.Text = 'ZaoXiang Studio · MOSS / MiniMax H3 本地工作台'
     $sub.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
     $sub.ForeColor = $cText2
     $sub.BackColor = $cBg

@@ -78,14 +78,23 @@ MODEL_DIRS = _uniq_dirs([MODEL_DIR, COMFY_ROOT / "ComfyUI" / "models" / "diffusi
 LORA_DIRS = _uniq_dirs([LORA_DIR, COMFY_ROOT / "ComfyUI" / "models" / "loras"] + list(_extra_ld))
 
 
+def _safe_rel_path(filename) -> str:
+    """规范化相对路径（支持子目录），过滤 .. 与盘符防目录穿越。"""
+    raw = str(filename or "").replace("/", os.sep).replace("\\", os.sep).strip("/\\")
+    parts = [x for x in raw.split(os.sep) if x and x not in (".", "..")]
+    if not parts:
+        return ""
+    return os.sep.join(parts)
+
+
 def _find_in_dirs(dirs, filename) -> Path | None:
-    """在多个候选目录里找同名文件，只取纯文件名防路径穿越。"""
-    fn = Path(str(filename or "")).name
-    if not fn:
+    """在多个候选目录里找文件（支持子目录相对路径如 'group/a.safetensors'）。"""
+    rel = _safe_rel_path(filename)
+    if not rel:
         return None
     for d in dirs:
         try:
-            p = d / fn
+            p = d / rel
             if p.is_file():
                 return p
         except Exception:
@@ -596,8 +605,8 @@ def arch_caps() -> dict:
     c["pose_extract_skel"] = (DWPOSE_BBOX_PATH.is_file() and DWPOSE_POSE_PATH.is_file()
                               and lora_exists(POSE_LORA))
     c["pose"] = bool(c["pose_skeleton"] or c["pose_gallery"] or c["pose_depth"] or c["pose_extract_skel"])
-    c["fusion"] = bool(_merge_node_available() and (MODEL_DIR / MOSS_UNET_BASE).is_file()
-                       and (MODEL_DIR / MOSS_UNET_SFT).is_file())
+    c["fusion"] = bool(_merge_node_available() and (_find_in_dirs(MODEL_DIRS, MOSS_UNET_BASE) is not None)
+                       and (_find_in_dirs(MODEL_DIRS, MOSS_UNET_SFT) is not None))
     return c
 
 # 尺寸表（前端只读这里，不硬编码）；MOSS 推荐 1~2MP、16 倍数；H3 必须 32 倍数，4MP 起步、16MP 为原生
@@ -834,19 +843,21 @@ def list_loras() -> List[dict]:
         for d in LORA_DIRS:
             if not d.is_dir():
                 continue
-            for p in sorted(d.glob("*.safetensors")):
-                if p.name.startswith("_") or p.name in USER_HIDDEN_LORAS or p.name in seen or not p.is_file():
+            for p in sorted(d.rglob("*.safetensors")):
+                rel = str(p.relative_to(d))
+                if p.name.startswith("_") or p.name in USER_HIDDEN_LORAS or rel in seen or not p.is_file():
                     continue
-                seen.add(p.name)
-                meta = LORA_META.get(p.name)
+                seen.add(rel)
+                meta = LORA_META.get(rel) or LORA_META.get(p.name)
                 if meta is None:
-                    items.append({"name": p.name, "label": p.stem, "note": "自定义 LoRA：未内置说明，请确认它与当前底模架构匹配（MOSS 配 MOSS，H3 配 H3），强度建议从 0.6~0.8 试起。",
+                    label = p.stem if p.parent == d else str(p.parent.relative_to(d)) + "/" + p.stem
+                    items.append({"name": rel, "label": label, "note": "自定义 LoRA：未内置说明，请确认它与当前底模架构匹配（MOSS 配 MOSS，H3 配 H3），强度建议从 0.6~0.8 试起。",
                                   "arch": "custom", "max": 1.5, "default": 0.8,
                                   "size_mb": round(p.stat().st_size / 1048576, 2)})
                     continue
                 if meta["arch"] != arch:
                     continue
-                items.append({"name": p.name, "label": meta["label"], "note": meta["note"],
+                items.append({"name": rel, "label": meta["label"], "note": meta["note"],
                               "arch": meta["arch"], "max": meta["max"],
                               "default": float(meta.get("default", 0.8)),
                               "size_mb": round(p.stat().st_size / 1048576, 2)})
@@ -862,14 +873,14 @@ def normalize_loras(raw) -> List[dict]:
     out, seen = [], set()
     for item in (raw or []):
         try:
-            name = Path(str(item.get("name") or "").strip()).name
+            name = _safe_rel_path(item.get("name"))
         except Exception:
             continue
         if not name or name in seen or name.startswith("_") or name in USER_HIDDEN_LORAS:
             continue
         if not lora_exists(name):
             continue
-        meta = LORA_META.get(name)
+        meta = LORA_META.get(name) or LORA_META.get(Path(name).name)
         if meta is not None and meta["arch"] != arch:
             continue  # 已登记的跨架构 LoRA 严格不挂，防止误混
         try:
@@ -2797,9 +2808,11 @@ def build_moss_pose_workflow(prompt: str, pose_name: str, seed: int,
     # 姿势专线严格锁官方口径：满噪声起步（denoise=1.0）+ euler/simple + CFG 4.0，不受主页随机性滑条干扰
     denoise, samp, use_cfg = 1.0, POSE_SAMPLER, POSE_CFG
     img_st = float(POSE_SKEL_IMG_STRENGTH if image_strength is None else image_strength)
+    # 姿势专线优先用官方 SFT 保证最佳锁形效果；若用户只装了自己的 MOSS 底模没下 SFT，自动回退当前底模避免报错
+    pose_unet = MOSS_UNET_SFT if unet_readable(MOSS_UNET_SFT) else unet_name()
     wf = {
         "1": {"class_type": "UNETLoader", "inputs": {
-            "unet_name": MOSS_UNET_SFT, "weight_dtype": "default"}},
+            "unet_name": pose_unet, "weight_dtype": "default"}},
         "2": {"class_type": "CLIPLoader", "inputs": {
             "clip_name": MOSS_TEXT_ENCODER, "type": "moss_image"}},
         "3": {"class_type": "VAELoader", "inputs": {"vae_name": MOSS_VAE}},

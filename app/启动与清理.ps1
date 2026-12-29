@@ -210,11 +210,20 @@ function Start-Comfy([switch]$NoWait) {
     $argList = @('-s', $ComfyMain, '--windows-standalone-build',
                  '--output-directory', $GalleryDir,
                  '--port', '8188', '--disable-assets')
-    # 只有 yaml 存在时才传给 ComfyUI，避免 ComfyUI 因找不到 yaml 文件直接崩溃
-    if (Test-Path -LiteralPath $YamlPath) {
-        $argList += @('--extra-model-paths-config', $YamlPath)
-    } else {
-        Write-Log '未发现 extra_model_paths.yaml：将使用 ComfyUI 自带 models 目录或门户 models 目录'
+    # 生成「运行时合并模型映射」yaml 传给 ComfyUI：合并门户 models 目录、用户 yaml（若有）、local_paths.json 自定义目录，
+    # 保证「门户能扫到的模型/LoRA，ComfyUI 引擎一定能加载」，且不改动用户自己的 extra_model_paths.yaml。
+    $runtimeYaml = Join-Path $AppDir '_runtime_model_paths.yaml'
+    $prepScript = Join-Path $BaseDir 'scripts\prepare_model_paths.py'
+    try {
+        if (Test-Path -LiteralPath $prepScript) {
+            & $ComfyPy $prepScript $BaseDir 2>$null | Out-Null
+        }
+        if (Test-Path -LiteralPath $runtimeYaml) {
+            $argList += @('--extra-model-paths-config', $runtimeYaml)
+            Write-Log '已自动同步模型与 LoRA 目录映射给 ComfyUI（引擎与门户列表一致）'
+        }
+    } catch {
+        Write-Log "模型映射合并跳过（不影响 ComfyUI 自带 models 目录）：$($_.Exception.Message)"
     }
     $logDir = Join-Path $BaseDir 'logs'
     if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }

@@ -12,6 +12,7 @@ assets/
 gallery/
 app/settings.json
 extra_model_paths.yaml
+app/_runtime_model_paths.yaml
 app/.portal_token
 app/_last_lan.txt
 app/launcher_local.txt

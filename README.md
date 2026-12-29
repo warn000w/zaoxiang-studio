@@ -1,6 +1,6 @@
 # 造相工坊 · ZaoXiang Studio
 
-自己搓的一个本地刷图工具，后端 FastAPI + ComfyUI，跑 MOSS 和 MiniMax H3-Image。不用每次开 ComfyUI 拖节点，拉起来直接写词出图就行。
+向AI大人许愿搞出来的一个本地刷图工具，后端 FastAPI + ComfyUI，跑 MOSS 和 MiniMax H3-Image。你可以换成你自己的模型用。不用每次开 ComfyUI 拖节点，拉起来直接写词出图就行。
 
 能玩的有：普通文生图、参考图改图、颜色/深度控制、3D 手摆骨架。自己下的 LoRA 和底模丢进文件夹点下刷新就能选，不用改代码。提示词写啥发啥，不偷偷给你加词改词。
 

@@ -64,3 +64,5 @@ scripts/*_eval.py
 
 # 临时打包分发目录（不入库）
 _dist/
+# 官方 README 指定展示图白名单放行（其余本地图片仍严格忽略）
+!docs/preview_showcase.jpg

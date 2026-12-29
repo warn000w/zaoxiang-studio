@@ -1,10 +1,22 @@
 # 造相工坊 · ZaoXiang Studio
 
+> [!WARNING]
+> **18+ 成人向内容警告 / NSFW & Adult Content Warning**
+>
+> 本项目支持生成成人向（NSFW / R18）图像，内置了部分成人向提示词示例与人体姿势骨架预设。**仅限年满 18 周岁（或所在司法辖区法定成年年龄）的用户使用，未成年人请勿使用。** 请在遵守当地法律法规的前提下私下合法使用本工具。
+>
+> This tool can generate explicit adult content (NSFW / 18+) and ships with adult-oriented prompt examples and pose presets. **Strictly intended for adults aged 18+ (or the legal age of majority in your jurisdiction). Minors must not use it.**
+
 向 AI 大人许愿搞出来的一个本地刷图工具，前前后后改了一百多轮，应该是改顺手了(￣▽￣;)。后端 FastAPI + ComfyUI，跑 MOSS 和 MiniMax H3-Image。你可以自由添加 MOSS-Image 系或 MiniMax H3-Image 系的官方底模、社区微调底模，以及适配它们的各类 Lora。不用每次开 ComfyUI 拖节点，拉起来直接写词出图就行。
 
 能玩的有：普通文生图、参考图改图、颜色/深度控制、3D 手摆骨架。自己下的 LoRA 和底模丢进文件夹点下刷新就能选，不用改代码。提示词写啥发啥，不偷偷给你加词改词。
 
 （「造相」这名字是早期留下的，那会儿这壳子是用来跑阿里 Z-Image 的；现在早就改跑 MOSS 和 H3 了，跟阿里官方没关系。）
+
+### 分级与内置成人内容说明
+- **手摆骨架预设**：分「**SFW 推荐**」（日常 / 服装 / 写真姿态）与「**NSFW 推荐**」（人体 / 低机位等成人向姿态）两个分组按钮，由你手动切换。
+- **颜色 / 深度控制预设**：内置 3 张图纸卡片配的示例提示词为成人向大尺度示范文案；点「填入」只是把示例粘贴到主页提示词框，你可以随便改或清空，不点生成不会自动跑。
+- **仓库分级标记**：本仓库在 GitHub 已打官方 `nsfw` / `adult-content` 标签（未开启显示 NSFW 的 GitHub 用户在搜索和推荐里默认看不到本仓库）。为遵守 GitHub 仓库展示规则、避免仓库本身被下架，README 内只放非露点示意预览，露骨实机展示图走外部平台（如 C 站）发布。
 
 ### 目前支持的模型范围（走专一路线，不搞大杂烩）
 - **支持两大家族**：**MOSS-Image 系**（5B SFT / Base 及社区微调）与 **MiniMax H3-Image 系**（33B int8 及社区微调）。

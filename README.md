@@ -58,6 +58,12 @@
 - **ComfyUI 安装路径不在默认 D 盘怎么办**：启动器会按「本地私有配置 `app/launcher_local.txt` 第一行 → 正在运行的 ComfyUI 进程路径 → D/E/F/C/G 盘根目录常见 ComfyUI 便携目录」顺序自动查找。若装在特殊目录，新建 `app/launcher_local.txt` 第一行写入你的 ComfyUI 便携根目录完整路径（例如 `E:/AI/ComfyUI_windows_portable`）即可（该文件已被 `.gitignore` 忽略，不会推送到仓库）。
 - **模型目录映射**：`extra_model_paths.yaml` 为本地私有配置，请复制模板 `extra_model_paths.example.yaml` 后按你的模型目录修改。
 
+## 模型与 LoRA 接口适配范围（实话实说）
+- **支持换自己的模型**：在 **MOSS-Image 系** 和 **MiniMax H3-Image 系** 这两个模型家族内部，你可以换成自己下载的任意微调底模与 LoRA（底模放进 `diffusion_models`、LoRA 放进 `loras` 即可自动上架，支持子文件夹分类；放在其他盘目录可用 `app/local_paths.json` 配置，启动器会自动生成映射传给 ComfyUI 引擎，保证门户能选的引擎一定能加载）。
+- **架构自动与手动适配**：自定义底模文件名含 `h3` / `minimax` / `fineview` 自动走 H3 管线，其余走 MOSS 管线；选中后可在说明下方一键切换「MOSS / H3-Image 管线」，推荐步数与滑块范围随之切换。
+- **专线兼容**：色深控制、参考图改图跟随当前选中的 MOSS 底模；姿势骨架专线在你装了官方 SFT 底模时优先用 SFT 保效果，没装 SFT 时自动回退当前选中的 MOSS 底模运行。
+- **边界**：不支持跨到 Flux、SDXL、SD1.5、Z-Image 等不同架构家族；未登记的自定义 LoRA 不做架构硬拦截，勾选时请保持「MOSS 配 MOSS，H3 配 H3」。
+
 ## 资产边界说明
 - 本仓库仅包含源代码、脚本、骨骼预设与内置小尺寸预设图纸。
 - **不包含**模型权重（`.safetensors`）、个人图库（`gallery/`）、本地配置与凭证（`app/settings.json`）以及姿势白模大图库（1439 张白模，总计约 640MB）作为独立素材压缩包发布在本仓库的 **Release（版本发布）附件** 中，按约 160MB 拆分为 `pose_gallery_part1.zip` ~ `pose_gallery_part4.zip` 四个分包。将 4 个压缩包全部下载后**解压合并到项目根目录的 `assets/` 文件夹**即可自动拼成完整的 `assets/pose_gallery/` 目录（解压时提示覆盖选择「全部覆盖」即可，各分包内文件不重复）。

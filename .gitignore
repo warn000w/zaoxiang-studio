@@ -11,8 +11,10 @@ assets/
 # ---- 私人图库与运行数据（隐私红线） ----
 gallery/
 app/settings.json
+extra_model_paths.yaml
 app/.portal_token
 app/_last_lan.txt
+app/launcher_local.txt
 app/_portal.log
 app/_portal.err.log
 

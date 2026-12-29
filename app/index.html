@@ -2206,6 +2206,17 @@ button:disabled{cursor:wait}
 
   }
 
+  // 支持带 ?token= 的免输码手机直连链接：自动存入本地并隐藏地址栏参数
+  try {
+    var _u = new URL(window.location.href);
+    var _tok = _u.searchParams.get('token');
+    if (_tok && _tok.trim()) {
+      localStorage.setItem('zx_token', _tok.trim());
+      _u.searchParams.delete('token');
+      window.history.replaceState({}, document.title, _u.toString());
+    }
+  } catch (_e) {}
+
   window.fetch = function(url, opts){
 
     if(!isApi(url)) return _fetch(url, opts);

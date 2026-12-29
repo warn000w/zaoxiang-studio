@@ -1,0 +1,23 @@
+# 模型路径配置模板：第一次使用时复制为 extra_model_paths.yaml，再把路径改成你自己电脑上的模型文件夹
+# 说明：base_path 填到「模型大类目录」的上一级，下面各项写子目录名（若模型直接平铺在某一文件夹，也可把 diffusion_models 写成绝对路径目录名）。
+# 详细规则参考 ComfyUI 官方 extra_model_paths.yaml.example。
+
+# 示例一：模型统一放在你自己的一个仓库文件夹里（取消下面几行注释并改成你的路径）
+# my_local_models:
+#   base_path: D:/YourModels
+#   diffusion_models: diffusion_models
+#   text_encoders: text_encoders
+#   vae: vae
+#   model_patches: model_patches
+#   checkpoints: checkpoints
+#   loras: loras
+
+# 示例二：如果你本来就有 ComfyUI 的 models 文件夹（里面已有 diffusion_models / loras / vae 等子目录），直接指向它即可：
+# comfy_official_models:
+#   base_path: D:/ComfyUI_windows_portable/ComfyUI/models
+#   diffusion_models: diffusion_models
+#   text_encoders: text_encoders
+#   vae: vae
+#   model_patches: model_patches
+#   checkpoints: checkpoints
+#   loras: loras

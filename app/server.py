@@ -3015,6 +3015,38 @@ def poll_task(task_id: str):
         _TASK_WAKE.pop(task_id, None)
 
 
+def _remove_thumb_for(filename) -> bool:
+    """删除某张原图对应的 _thumbs/<stem>.jpg 缩略图，返回是否删到了文件。"""
+    try:
+        tp = THUMB_DIR / (Path(str(filename)).stem + ".jpg")
+        if tp.exists():
+            tp.unlink()
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _gc_orphan_thumbs() -> int:
+    """清理 _thumbs 中已没有任何对应原图（png/jpg/jpeg/webp）的孤儿缩略图，返回清理数量。"""
+    removed = 0
+    try:
+        if not THUMB_DIR.is_dir():
+            return 0
+        exts = (".png", ".jpg", ".jpeg", ".webp")
+        for tp in list(THUMB_DIR.glob("*.jpg")):
+            has_src = any((OUTPUT_DIR / (tp.stem + ext)).is_file() for ext in exts)
+            if not has_src:
+                try:
+                    tp.unlink()
+                    removed += 1
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return removed
+
+
 def _make_thumb(path) -> None:
     """P6 缩略图：长边 320 的 JPG，手机网格用它，省流量省解码。失败静默（回退原图）。"""
     try:
@@ -3109,6 +3141,7 @@ def delete_image(img_id: int):
     path = OUTPUT_DIR / row["filename"]
     if path.exists():
         path.unlink()
+    _remove_thumb_for(row["filename"])
     conn.execute("DELETE FROM images WHERE id=?", (img_id,))
     conn.commit()
     conn.close()
@@ -3130,10 +3163,12 @@ def clear_gallery():
                 files += 1
         except Exception:
             pass
+        _remove_thumb_for(fn)
     conn.execute("DELETE FROM images")
     conn.commit()
     conn.close()
-    return {"ok": True, "deleted": len(names), "files": files}
+    removed_thumbs = _gc_orphan_thumbs()
+    return {"ok": True, "deleted": len(names), "files": files, "deleted_thumbs": removed_thumbs}
 
 @app.get("/api/download/{img_id}")
 def download_image(img_id: int):

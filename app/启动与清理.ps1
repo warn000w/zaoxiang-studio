@@ -1,20 +1,51 @@
-﻿# 造相 · 启动与清理（三个按钮：启动/停止、清理图库、清理生成记录）
+# 造相 · 启动与清理（三个按钮：启动/停止、清理图库、清理生成记录）
 # CLI：pwsh -File 启动与清理.ps1 -Action start|stop|status|clean-gallery|clean-history
 param(
     [ValidateSet('gui', 'start', 'stop', 'status', 'clean-gallery', 'clean-gallery-dry', 'clean-history')]
     [string]$Action = 'gui'
 )
 
-$ComfyRoot = 'D:\ComfyUI_windows_portable'
-$ComfyPy = Join-Path $ComfyRoot 'python_embeded\python.exe'
-$ComfyMain = Join-Path $ComfyRoot 'ComfyUI\main.py'
-$ComfyTemp = Join-Path $ComfyRoot 'ComfyUI\temp'
-
 $AppDir = $PSScriptRoot
 if (-not $AppDir) { $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $BaseDir = Split-Path -Parent $AppDir
 $GalleryDir = Join-Path $BaseDir 'gallery'
 $YamlPath = Join-Path $BaseDir 'extra_model_paths.yaml'
+
+function Resolve-ComfyRoot {
+    # 1) 本地私有指定文件 app/launcher_local.txt（已 gitignore，不入库）第一行可填自定义 ComfyUI 便携目录
+    $localTxt = Join-Path $AppDir 'launcher_local.txt'
+    if (Test-Path -LiteralPath $localTxt) {
+        $custom = (Get-Content -LiteralPath $localTxt -TotalCount 1 -Encoding UTF8).Trim()
+        if ($custom -and (Test-Path -LiteralPath (Join-Path $custom 'ComfyUI\main.py'))) { return $custom }
+    }
+    # 2) 正在运行的 ComfyUI 进程路径优先（若运行在不同目录）
+    $cands = New-Object System.Collections.Generic.List[string]
+    try {
+        $running = Get-CimInstance Win32_Process -Filter "Name like '%python%.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*ComfyUI*main.py*' }
+        foreach ($r in $running) {
+            if ($r.ExecutablePath) {
+                $proot = Split-Path -Parent (Split-Path -Parent $r.ExecutablePath)
+                if ($proot) { $cands.Add($proot) }
+            }
+        }
+    } catch {}
+    # 3) 默认路径与常见盘符根目录（固定少量路径检查，毫秒级完成，不做慢速全盘扫描）
+    foreach ($d in @('D:','E:','F:','C:','G:')) {
+        $cands.Add("$d\ComfyUI_windows_portable")
+        $cands.Add("$d\ComfyUI")
+    }
+    foreach ($c in $cands) {
+        if ($c -and (Test-Path -LiteralPath (Join-Path $c 'python_embeded\python.exe')) -and (Test-Path -LiteralPath (Join-Path $c 'ComfyUI\main.py'))) {
+            return (Resolve-Path -LiteralPath $c).Path
+        }
+    }
+    return 'D:\ComfyUI_windows_portable'
+}
+
+$ComfyRoot = Resolve-ComfyRoot
+$ComfyPy = Join-Path $ComfyRoot 'python_embeded\python.exe'
+$ComfyMain = Join-Path $ComfyRoot 'ComfyUI\main.py'
+$ComfyTemp = Join-Path $ComfyRoot 'ComfyUI\temp'
 
 # 用 ComfyUI 便携版 Python（路径稳定），不再依赖会变动的沙箱 Python 目录
 $SandboxPy = $ComfyPy
@@ -123,6 +154,24 @@ function Get-LanIp {
     return $null
 }
 
+function Get-PortalTokenLocal {
+    $tp = Join-Path $AppDir '.portal_token'
+    if (Test-Path -LiteralPath $tp) {
+        $t = (Get-Content -LiteralPath $tp -Raw -Encoding UTF8).Trim()
+        if ($t) { return $t }
+    }
+    return $null
+}
+
+function Get-MobileFullUrl {
+    $info = Get-LanInfo
+    if (-not $info) { return $null }
+    $u = "http://$($info.Ip):8000"
+    $tok = Get-PortalTokenLocal
+    if ($tok) { return "$u/?token=$tok" }
+    return $u
+}
+
 function Start-Comfy([switch]$NoWait) {
     if (Test-Listening 8188) { Write-Log 'ComfyUI 已在运行（8188），跳过启动'; return $true }
     Write-Log '启动 ComfyUI（外部模型 + 外部图库，关闭网页资产扫描减负）…'
@@ -162,6 +211,7 @@ function Start-Portal([switch]$NoWait) {
 function Show-Address {
     $info = Get-LanInfo
     $script:MobileUrl = if ($info) { "http://$($info.Ip):8000" } else { $null }
+    $script:MobileFullUrl = Get-MobileFullUrl
     if ($info) {
         $text = "电脑：$PortalUrl   手机：http://$($info.Ip):8000（$($info.Kind)·$($info.Alias)）"
         # 有线/无线同时在线时，把备用地址也列出来，免得主人拿旧地址在手机上试
@@ -178,7 +228,18 @@ function Show-Address {
         $text = "电脑：$PortalUrl   手机：未获取到局域网 IP（检查网线/路由器）"
     }
     Write-Log $text
-    if ($script:StatusLabel) { $script:StatusLabel.Text = "电脑  $PortalUrl`r`n手机  http://$($info.Ip):8000（$($info.Kind)）" }
+    if ($script:MobileFullUrl) {
+        if ($script:MobileFullUrl -ne $script:MobileUrl) {
+            Write-Log "手机免输码直连链接：$($script:MobileFullUrl)（点「复制手机地址」复制的就是这条，手机点开自动记住访问码）"
+        }
+    }
+    if ($script:StatusLabel) {
+        if ($info) {
+            $script:StatusLabel.Text = "电脑  $PortalUrl`r`n手机  http://$($info.Ip):8000（右侧复制免码链接）"
+        } else {
+            $script:StatusLabel.Text = "电脑  $PortalUrl`r`n手机  未获取到局域网 IP（检查网线/Wi-Fi）"
+        }
+    }
     return $text
 }
 
@@ -214,33 +275,55 @@ function Clear-Gallery([bool]$DryRun) {
     $raw = & $SandboxPy @pyArgs 2>&1
     try {
         $o = ($raw | ConvertFrom-Json)
-        if ($DryRun) { Write-Log "预演：图库记录 $($o.rows) 条，可删文件 $($o.files) 个" }
-        else { Write-Log "已清空图库：删除 $($o.rows) 条记录、$($o.deleted_files) 个图片文件" }
+        if ($DryRun) { Write-Log "预演：图库记录 $($o.rows) 条，可删文件 $($o.files) 个、缩略图 $($o.deleted_thumbs) 个" }
+        else { Write-Log "已清空图库：删除 $($o.rows) 条记录、$($o.deleted_files) 个图片文件，并同步清理 $($o.deleted_thumbs) 个缩略图（含历史残留孤儿缩略图）" }
     } catch {
         Write-Log "清理图库失败：$raw"
     }
 }
 
+function Get-ComfyHistoryCount {
+    try {
+        $r = Invoke-RestMethod -Uri "$ComfyUrl/history" -Method Get -TimeoutSec 5
+        if ($null -eq $r) { return 0 }
+        if ($r -is [System.Collections.IDictionary]) { return $r.Count }
+        return @($r.PSObject.Properties).Count
+    } catch { return -1 }
+}
+
 function Clear-ComfyRecords {
     if (-not (Test-Listening 8188)) { Write-Log 'ComfyUI 未运行：先启动再清生成记录'; return }
+    $histBefore = Get-ComfyHistoryCount
+    $qCount = 0
+    try {
+        $q = Invoke-RestMethod -Uri "$ComfyUrl/queue" -Method Get -TimeoutSec 5
+        $qCount = @($q.queue_running).Count + @($q.queue_pending).Count
+    } catch {}
     try {
         Invoke-WebRequest -Uri "$ComfyUrl/history" -Method Post -ContentType 'application/json' -Body '{"clear":true}' -UseBasicParsing -TimeoutSec 10 | Out-Null
-        Write-Log '已清空 ComfyUI 生成历史'
-    } catch {
-        Write-Log "生成历史清理失败：$($_.Exception.Message)"
-    }
+    } catch { Write-Log "清空历史接口失败：$($_.Exception.Message)" }
     try {
         Invoke-WebRequest -Uri "$ComfyUrl/queue" -Method Post -ContentType 'application/json' -Body '{"clear":true}' -UseBasicParsing -TimeoutSec 10 | Out-Null
-        Write-Log '已清空任务队列'
-    } catch {
-        Write-Log "队列清理失败：$($_.Exception.Message)"
-    }
+    } catch { Write-Log "清空队列接口失败：$($_.Exception.Message)" }
+    $histAfter = Get-ComfyHistoryCount
+    $hRemoved = 0
+    if ($histBefore -ge 0 -and $histAfter -ge 0) { $hRemoved = [Math]::Max(0, $histBefore - $histAfter) }
+
+    $n = 0
     if (Test-Path -LiteralPath $ComfyTemp) {
-        $n = 0
-        Get-ChildItem -LiteralPath $ComfyTemp -File -ErrorAction SilentlyContinue | ForEach-Object {
+        Get-ChildItem -LiteralPath $ComfyTemp -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
             try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop; $n++ } catch {}
         }
-        Write-Log "已清理临时预览文件 $n 个（工作流与模型未动）"
+        Get-ChildItem -LiteralPath $ComfyTemp -Directory -Recurse -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object {
+            if (-not (Get-ChildItem -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue)) {
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    if ($histBefore -eq 0 -and $qCount -eq 0 -and $n -eq 0) {
+        Write-Log '清理完成：ComfyUI 当前生成历史、队列和临时预览本来就是空的（0 条）——生成图片存在图库里未受影响。若 ComfyUI 网页历史栏还显示旧条目，刷新一下 ComfyUI 网页即可。'
+    } else {
+        Write-Log "清理完成：已清除工作流生成记录 $hRemoved 条（清理前 $histBefore 条、清理后 $histAfter 条）、队列任务 $qCount 条、临时预览文件 $n 个（图库成品图、工作流与模型均未动）。若 ComfyUI 网页历史栏未立即刷新，刷新网页即可。"
     }
 }
 
@@ -359,6 +442,8 @@ public class ZxRoundPanel : Panel {
     }
     protected override void OnPaint(PaintEventArgs e) {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        Color parentBg = (this.Parent != null) ? this.Parent.BackColor : this.BackColor;
+        using (SolidBrush bgB = new SolidBrush(parentBg)) { e.Graphics.FillRectangle(bgB, 0, 0, this.Width, this.Height); }
         Rectangle rect = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
         using (GraphicsPath gp = MakePath(rect, this.CornerRadius)) {
             using (SolidBrush b = new SolidBrush(this.FillColor)) { e.Graphics.FillPath(b, gp); }
@@ -385,6 +470,8 @@ public class ZxRoundButton : Button {
         this.SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         this.FlatStyle = FlatStyle.Flat;
         this.FlatAppearance.BorderSize = 0;
+        this.BackColor = Color.FromArgb(25, 20, 28);
+        this.TabStop = false;
         this.Cursor = Cursors.Hand;
         this.CornerRadius = 13;
         this.FillColor = Color.FromArgb(36, 28, 39);
@@ -392,7 +479,7 @@ public class ZxRoundButton : Button {
         this.PressColor = Color.FromArgb(28, 21, 31);
         this.GradStart = Color.FromArgb(231, 160, 181);
         this.GradEnd = Color.FromArgb(237, 198, 157);
-        this.BorderColor = Color.FromArgb(40, 244, 215, 228);
+        this.BorderColor = Color.Empty;
         this.ForeColor = Color.FromArgb(248, 241, 244);
         this.UseGradient = false;
     }
@@ -414,6 +501,9 @@ public class ZxRoundButton : Button {
     }
     protected override void OnPaint(PaintEventArgs e) {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        // 先用父卡片背景色填满整个矩形，把圆角外的四个直角区域也覆盖掉，彻底消除系统灰底灰边
+        Color parentBg = (this.Parent != null) ? this.Parent.BackColor : Color.FromArgb(25, 20, 28);
+        using (SolidBrush pbg = new SolidBrush(parentBg)) { e.Graphics.FillRectangle(pbg, 0, 0, this.Width, this.Height); }
         Rectangle rect = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
         Color bg = _press ? this.PressColor : (_hover ? this.HoverColor : this.FillColor);
         Color fg = this.ForeColor;
@@ -432,6 +522,7 @@ public class ZxRoundButton : Button {
         }
         TextRenderer.DrawText(e.Graphics, this.Text, this.Font, new Rectangle(0, 0, this.Width, this.Height), fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
+    protected override bool ShowFocusCues { get { return false; } }
 }
 
 public class ZxStatusPill : Control {
@@ -626,15 +717,15 @@ function New-LauncherForm {
         if ($r -eq 'Yes') { Clear-Gallery $false }
     })
     $btnRecords.Add_Click({
-        $r = [System.Windows.Forms.MessageBox]::Show('清空 ComfyUI 历史、队列与临时预览（不动工作流与模型）。继续？', '确认清理生成记录', 'YesNo', 'Warning')
+        $r = [System.Windows.Forms.MessageBox]::Show('清空 ComfyUI 的工作流生成历史记录、待跑队列与临时预览缓存（不会删除图库成品图片、工作流文件和模型）。继续？', '确认清理生成记录', 'YesNo', 'Warning')
         if ($r -eq 'Yes') { Clear-ComfyRecords }
     })
     $btnCopy.Add_Click({
-        $m = $script:MobileUrl
+        $m = Get-MobileFullUrl
         if (-not $m) { $ip = Get-LanIp; if ($ip) { $m = "http://${ip}:8000" } }
         if ($m) {
             [System.Windows.Forms.Clipboard]::SetText($m)
-            Write-Log "已复制手机访问地址：$m"
+            Write-Log "已复制手机访问链接：$m"
         } else {
             Write-Log '未获取到局域网地址，暂无法复制'
         }

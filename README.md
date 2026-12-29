@@ -21,7 +21,7 @@
 ### 实机出图预览（MOSS-Image 5B SFT · 50 步实拍感）
 
 <p align="center">
-  <img src="docs/preview_showcase.jpg" width="560" alt="造相工坊 MOSS SFT 实机出图预览">
+  <img src="docs/preview_showcase.jpg" width="560" alt="造相工坊 MOSS SFT 实机出图预览（卫衣黑丝居家自拍）">
 </p>
 
 - **底模与步数**：`moss_image_sft_int8_convrot.safetensors`（MOSS-Image 5B SFT），50 步，`er_sde` / `simple`，CFG 2.5，分辨率 896×1152。

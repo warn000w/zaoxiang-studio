@@ -1,4 +1,4 @@
-# 造相 · 启动与清理（三个按钮：启动/停止、清理图库、清理生成记录）
+﻿# 造相 · 启动与清理（三个按钮：启动/停止、清理图库、清理生成记录）
 # CLI：pwsh -File 启动与清理.ps1 -Action start|stop|status|clean-gallery|clean-history
 param(
     [ValidateSet('gui', 'start', 'stop', 'status', 'clean-gallery', 'clean-gallery-dry', 'clean-history')]

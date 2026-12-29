@@ -6,6 +6,26 @@
 
 （「造相」这名字是早期留下的，那会儿这壳子是用来跑阿里 Z-Image 的；现在早就改跑 MOSS 和 H3 了，跟阿里官方没关系。）
 
+### 目前支持的模型范围（走专一路线，不搞大杂烩）
+- **支持两大家族**：**MOSS-Image 系**（5B SFT / Base 及社区微调）与 **MiniMax H3-Image 系**（33B int8 及社区微调）。
+- **不支持其他架构**：Flux、SDXL、SD1.5、Z-Image、Qwen-Image 等模型塞进来也不会适配（文件名明显是这些的底模会自动过滤不显示，防止手滑误选）。
+
+### 作者实测电脑配置（我的环境跑通了，你的可作参考）
+- **笔记本型号**：华硕 ROG 枪神 16（ROG Strix SCAR 16，型号 `G635LX`）
+- **处理器（CPU）**：Intel Core Ultra 9 275HX
+- **显卡（GPU）**：NVIDIA GeForce RTX 5090 Laptop GPU（笔记本版 5090），**24GB 显存**
+- **内存**：32 GB；**系统**：Windows 11（64 位）
+- 这套配置跑 H3 的 int8 版本和 MOSS 都很宽裕。配置低些的机器也能试（优先选 int8 量化底模、把分辨率档位调低些），但低配极限表现我没法打包票。
+
+### 已实机出图验证过的底模与微调底模（内置好，选了就能用）
+下面这 6 个全部在我的机器上真机跑通出图（不是只改了代码列表）：
+1. **MOSS-Image 5B SFT**（`moss_image_sft_int8_convrot.safetensors`）：MOSS 官方 SFT，姿势骨架专线、手摆骨架、色深控制默认绑定它，全专线实机验证。
+2. **MOSS-Image 5B Base**（`moss_image_base_int8_convrot.safetensors`）：MOSS 官方 Base（默认 50 步 / euler / CFG 3），通用微调 LoRA 的主要训练底座，实机多轮验证。
+3. **Dirty-Moss V3 融合版**（`Dirty-MossV3-CONVROT8.safetensors`）：社区写实微调底模，已按作者推荐口径 25 步 / CFG 2.5 / er_sde + simple / 1152×1440 实机出图验证通过（旧版 V1/V2 已淘汰删除）。
+4. **SNOFS 1.1a SFT**（`snofsMossV1_1a_SFT_int8_convrot.safetensors`）：社区自然语言写实人体微调，按 25 步 / CFG 2.5 / er_sde / simple 实机出图验证通过。
+5. **MiniMax H3-Image 33B int8**（`minimax_h3_image_pruned_int8_convrot.safetensors`）：H3 官方 int8 底模，默认 6 步 / CFG 1 / euler 直出，`<Picture n>` 多图参考与参考图改图均实机验证通过。
+6. **FineView 欢视 v2（H3I 微调版）**（`FineView-MMh3image-v2-int8-pruned-Comfy.safetensors`）：H3 社区 2.0 高清微调，按 8 步 / CFG 1 / 自动挂载 `shift_video=5` 实机出图验证通过（支持参考图，自动关闭不兼容的极速开关）。
+
 ## 小白最省心：建议直接交给「AI 代理」帮你安装
 如果你平时不写代码、没装过 Python，也不想研究环境变量和命令行，**最省事的方式不是自己照教程一步步敲，而是把这个项目直接交给你电脑上的 AI 代理**（比如豆包工作、Claude Code、Cursor、Codex 等支持操作本机命令行和文件的 AI 助手）。
 
